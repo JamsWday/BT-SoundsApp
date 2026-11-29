@@ -994,6 +994,8 @@ input, textarea, select, [contenteditable="true"] {
   mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
 }
+.chord-popup .chord-suggestions,
+.chord-popup .chord-autocomplete { overscroll-behavior: contain; }   /* F58 */
 .chord-suggestions.no-overflow {
   mask-image: none;
   -webkit-mask-image: none;
@@ -4911,7 +4913,7 @@ body.readonly #btnCalibrate { display: inline-flex !important; }
 
   <!-- Botón Visor de Letra -->
   <button id="btnDrumScore" onclick="drumScoreOpen()" title="Partitura de batería"
-    style="background:rgba(255,255,255,0.05);border:1.5px solid var(--border);border-radius:8px;cursor:pointer;font-size:1.05rem;line-height:1;padding:6px 10px;">🥁</button>
+    style="background:var(--surface);border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:1.05rem;line-height:1;padding:6px 10px;">🥁</button>
   <button id="btnEstructura" onclick="estructuraOpen()" title="Estructura de la canci&oacute;n"
     style="font-family:var(--font-data);font-size:0.8rem;padding:7px 11px;border-radius:8px;
            border:1px solid var(--border);background:var(--surface);color:var(--muted);
@@ -7410,7 +7412,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261127.11";
+const APP_VERSION = "20261128.3";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -9192,7 +9194,8 @@ function openPopup(anchor, ctx) {
   `;
 
   document.body.appendChild(pop);
-  _popup = { el: pop, anchor };
+  _popup = { el: pop, anchor, ancla: _popupAncla(anchor) };   // F58: dónde estaba tu línea
+  _popupSinArrastre(pop);                                      // F58
 
   // Position
   const rect = anchor.getBoundingClientRect();
@@ -9214,10 +9217,10 @@ function openPopup(anchor, ctx) {
   // ── Confirm (set chord and close)
   const applyChord = (val) => {
     val = val || input.value.trim();
-    if (!val) { if (isEdit) removeChord(ctx); closePopup(); return; }
+    if (!val) { if (isEdit) removeChord(ctx); closePopup(true); return; }
     if (isEdit) editChord(ctx, val);
     else addChord(ctx, val);
-    closePopup();
+    closePopup(true);   // F58: y vuelves a tu línea
   };
 
   // ── Build autocomplete list
@@ -9385,7 +9388,7 @@ function openPopup(anchor, ctx) {
       }
     } else if (e.key === "Escape") {
       if (acBox.style.display !== "none") { acBox.style.display = "none"; acIdx = -1; }
-      else closePopup();
+      else closePopup(true);
     } else if (e.key === "Tab" && acIdx >= 0 && acItems[acIdx]) {
       e.preventDefault();
       input.value = acItems[acIdx].name;
@@ -9396,8 +9399,8 @@ function openPopup(anchor, ctx) {
   });
 
   pop.querySelector("#popOk").addEventListener("click", () => applyChord());
-  pop.querySelector("#popCancel").addEventListener("click", closePopup);
-  if (isEdit) pop.querySelector("#popDel").addEventListener("click", () => { removeChord(ctx); closePopup(); });
+  pop.querySelector("#popCancel").addEventListener("click", () => closePopup(true));
+  if (isEdit) pop.querySelector("#popDel").addEventListener("click", () => { removeChord(ctx); closePopup(true); });
 
   setTimeout(() => document.addEventListener("click", outsideClose), 10);
 }
@@ -9434,13 +9437,63 @@ function _repositionPopup(pop, anchorRect) {
 
 function outsideClose(e) {
   if (_popup && !_popup.el.contains(e.target) && !_popup.anchor.contains(e.target)) {
-    closePopup();
+    closePopup(true);
   }
 }
 
-function closePopup() {
+// F58: volver = el cuadro se cierra por su cuenta (OK, Cancelar, Eliminar,
+// Escape, tocar fuera): tu línea vuelve a la altura que tenía al abrirlo,
+// aunque hayas subido a mirar otra cosa. Sin volver (abrir otro acorde,
+// pasar a Tocar), manda lo nuevo.
+function closePopup(volver) {
+  const ancla = (volver === true && _popup) ? _popup.ancla : null;
   if (_popup) { _popup.el.remove(); _popup = null; }
   document.removeEventListener("click", outsideClose);
+  if (ancla) {
+    _anclaPoner(ancla);   // ya (si no se repinta nada)…
+    requestAnimationFrame(() => requestAnimationFrame(() => _anclaPoner(ancla)));   // …y tras repintar
+  }
+}
+
+// F58: la línea del acorde pinchado, en el formato del ancla de F25
+function _popupAncla(anchor) {
+  const el = anchor && anchor.closest && (anchor.closest('[data-rowid]') || anchor.closest('[data-secid]'));
+  if (!el) return null;
+  const attr = el.hasAttribute('data-rowid') ? 'data-rowid' : 'data-secid';
+  const secEl = el.closest('[data-secid]');
+  return { sel: `[${attr}="${el.getAttribute(attr)}"]`, sec: secEl ? secEl.dataset.secid : null,
+           off: el.getBoundingClientRect().top - _anclaCabecera() };
+}
+
+// F58: dentro del cuadro, deslizar no mueve la canción de detrás. Solo se
+// desliza una lista del cuadro (sugerencias, predictivo), y se para en su
+// tope. En la caja de texto no se toca nada (seleccionar texto).
+function _popupSinArrastre(pop) {
+  const lista = t => {
+    for (let e = t; e && e !== pop; e = e.parentElement) {
+      if (e.scrollHeight > e.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowY)) return e;
+    }
+    return null;
+  };
+  const frenar = (e, caja, haciaAbajo) => {   // haciaAbajo = el contenido quiere bajar (ver lo de más abajo)
+    if (!caja) { e.preventDefault(); return; }
+    const arriba = caja.scrollTop <= 0;
+    const abajo  = caja.scrollTop + caja.clientHeight >= caja.scrollHeight - 1;
+    if ((haciaAbajo && abajo) || (!haciaAbajo && arriba)) e.preventDefault();
+  };
+  let y = 0, caja = null, libre = false;
+  pop.addEventListener('touchstart', e => {
+    libre = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
+    caja = lista(e.target); y = e.touches[0].clientY;
+  }, { passive: true });
+  pop.addEventListener('touchmove', e => {
+    if (libre) return;
+    const ny = e.touches[0].clientY, dy = ny - y; y = ny;
+    if (dy !== 0) frenar(e, caja, dy < 0);
+  }, { passive: false });
+  pop.addEventListener('wheel', e => {
+    if (e.deltaY !== 0) frenar(e, lista(e.target), e.deltaY > 0);
+  }, { passive: false });
 }
 
 // ═══════════════════════════════════════════════
@@ -17736,11 +17789,12 @@ body.eagle-mode.readonly [id^="eagleSecLabel-ind-"]::after {
 /* ☰ Secciones — solo visible en Tocar */
 body:not(.readonly) #btnEagleSections { display: none !important; }
 
-/* Botón eagle activo */
+/* Botón eagle activo. F59: !important en fondo, color y borde: el botón los
+   lleva escritos en su etiqueta (style=""), que si no ganan siempre. */
 #btnEagle.eagle-on {
-  background: var(--accent);
-  color: var(--bg);
-  border-color: var(--accent);
+  background: var(--accent) !important;
+  color: var(--bg) !important;
+  border-color: var(--accent) !important;
   font-size: 1.1rem;
   box-shadow: 0 0 14px var(--glow), 0 0 4px var(--glow);
   transform: scale(1.12);
