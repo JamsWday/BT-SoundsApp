@@ -1745,6 +1745,7 @@ body.readonly #btnLyrics,
 body.readonly #eagleToggles,
 body.readonly #btnEagleSections,
 body.readonly #btnEagleComments,
+body.readonly #btnEagleCifrado,
 body.readonly #btnVersions,
 body.readonly #btnNotes { pointer-events: all; }
 /* Guiño para que se mire el apartado de Notas: late solo si HAY notas
@@ -4052,10 +4053,18 @@ body.readonly #playBar { display: flex !important; }
   display: none;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  /* F60: centrado con márgenes automáticos (abajo), no con justify-content:
+     si no cabe (móvil apaisado), empieza arriba y se desliza hasta los
+     botones de abajo; con justify-content: center se cortaban los dos
+     extremos y no había forma de llegar. */
+  justify-content: flex-start;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 32px 20px;
   gap: 32px;
 }
+#homeScreen > .home-logo   { margin-top: auto; }      /* F60 */
+#homeScreen > .home-footer { margin-bottom: auto; }   /* F60 */
 #homeScreen.open { display: flex; }
 
 /* ── Popup de novedades del muro (Fase 3) ── */
@@ -4761,7 +4770,7 @@ body.readonly #btnCalibrate { display: inline-flex !important; }
       </p>
       <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">
         <p class="cfg-desc">🎬 <strong>Al abrir una canción</strong></p>
-        <p class="cfg-desc" style="margin-top:-4px;">⛶ Ampliada, al abrirla para tocar, en el móvil. 🦅 El Águila, al abrirla para tocar y para editar. Dentro de la canción lo cambias como siempre; la siguiente vuelve a abrir así. También se guarda en tu perfil.</p>
+        <p class="cfg-desc" style="margin-top:-4px;">⛶ Ampliada, al abrirla para tocar, en el móvil. 🦅 El Águila, al abrirla para tocar y para editar (🎼 sin cifrado, solo al tocar, y con los comentarios). Dentro de la canción lo cambias como siempre; la siguiente vuelve a abrir así. También se guarda en tu perfil.</p>
         <div id="cfgAguila" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;"></div>
       </div>
       <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">
@@ -4967,6 +4976,11 @@ body.readonly #btnCalibrate { display: inline-flex !important; }
              border-radius:6px;border:1px solid var(--border);background:transparent;
              color:var(--muted);cursor:pointer;letter-spacing:0.06em;text-transform:uppercase;
              transition:all 0.15s;white-space:nowrap;">🗨 Comentarios</button>
+    <button id="btnEagleCifrado" onclick="eagleToggleCifrado()" title="Mostrar / ocultar el cifrado: compases, patrones y letra"
+      style="font-family:var(--font-data);font-size:0.6rem;font-weight:700;padding:5px 9px;
+             border-radius:6px;border:1px solid var(--accent);background:var(--accent);
+             color:var(--bg);cursor:pointer;letter-spacing:0.06em;text-transform:uppercase;
+             transition:all 0.15s;white-space:nowrap;"><span class="cif-ico">🎼</span> Cifrado</button>
   </div>
 
 </div>
@@ -7412,7 +7426,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261128.3";
+const APP_VERSION = "20261130.2";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -16116,7 +16130,8 @@ function cfgRenderAguila() {
   // F54: ⛶ primero; el 🦅 despliega sus ☰ / 💬 y queda al final
   box.innerHTML = '<button class="cfg-pill' + (_userSettings.abrirAmpliada ? ' on' : '') + '" onclick="cfgAmpliadaCampo()">⛶ Pantalla ampliada</button>'   // F51
     + pill('🦅 Modo Águila', !!p.activo, 'activo')
-    + (p.activo ? pill('☰ Con secciones', p.secciones !== false, 'secciones') + pill('💬 Con comentarios', !!p.comentarios, 'comentarios') : '');
+    + (p.activo ? pill('☰ Con secciones', p.secciones !== false, 'secciones') + pill('💬 Con comentarios', !!p.comentarios, 'comentarios')
+        + pill('🎼 Con cifrado', p.cifrado !== false, 'cifrado') : '');   // F65
 }
 function cfgAmpliadaCampo() {   // F51
   _userSettings.abrirAmpliada = !_userSettings.abrirAmpliada;
@@ -16130,7 +16145,7 @@ function _abrirAmpliada() {
   toggleImmersive();
 }
 function cfgAguilaCampo(campo) {
-  const p = Object.assign({ activo: false, secciones: true, comentarios: false }, _prefAguila() || {});
+  const p = Object.assign({ activo: false, secciones: true, comentarios: false, cifrado: true }, _prefAguila() || {});   // F65: cifrado
   p[campo] = !p[campo];
   _userSettings.abrirAguila = p;
   cfgRenderAguila();
@@ -16142,7 +16157,10 @@ function _abrirEnAguila() {
   if (!p || !p.activo || typeof _eagleOn === 'undefined') return;   // el Águila vive en otro bloque
   if (!_eagleOn) toggleEagleMode();
   if (_readonly && _eagleSections !== (p.secciones !== false)) eagleToggleSections();   // en Editar salen siempre
-  if (_eagleComments !== !!p.comentarios) eagleToggleComments();
+  // F65: 🎼 solo cuenta al tocar; sin cifrado, con comentarios (es lo que se ve)
+  const sinCifrado = _readonly && p.cifrado === false;
+  if (_readonly && typeof _eagleCifrado !== 'undefined' && _eagleCifrado === sinCifrado) eagleToggleCifrado();
+  if (_eagleComments !== (!!p.comentarios || sinCifrado)) eagleToggleComments();
 }
 
 function dvTogglePill(inst) {
@@ -17620,6 +17638,9 @@ function drumPatternToHTML(dp, colorClass) {
 <button id="btnImmersive" onclick="toggleImmersive()" title="Modo inmersivo">⛶</button>
 <button id="btnImmersiveBack" onclick="immersiveBack()" title="Volver">🎵</button>
 <button id="btnImmersiveEdit" onclick="toggleReadonly()" title="Editar / Tocar"><span class="ie-editar">✎</span><span class="ie-tocar">👁</span></button>
+<button id="btnImmersiveStop" onclick="ampliadaParar()" title="Parar" aria-label="Parar">■</button>
+<button id="btnImmersiveMas" onclick="ampBarraAbrir()" title="Más opciones" aria-label="Más opciones">⋯</button>
+<div id="ampBarra" role="toolbar" aria-label="Opciones de la canción"><span class="ab-fijos" id="ampIzq"></span><div class="ab-medio" id="ampMedio"></div><span class="ab-fijos" id="ampDer"></span></div>
 
 <style>
 /* ══════════════════════════════════════════════
@@ -17788,6 +17809,22 @@ body.eagle-mode.readonly [id^="eagleSecLabel-ind-"]::after {
 
 /* ☰ Secciones — solo visible en Tocar */
 body:not(.readonly) #btnEagleSections { display: none !important; }
+body:not(.readonly) #btnEagleCifrado { display: none !important; }   /* F63: como ☰, solo en Tocar */
+/* F66: el 🎼 del color de la letra. Encendido: negro en los oscuros, blanco
+   en los claros. Apagado: gris como su letra. */
+#btnEagleCifrado .cif-ico { display: inline-block; }
+#btnEagleCifrado.cif-on .cif-ico { filter: brightness(0); }
+[data-mode="light"] #btnEagleCifrado.cif-on .cif-ico { filter: brightness(0) invert(1); }
+#btnEagleCifrado:not(.cif-on) .cif-ico { filter: brightness(0) invert(1); opacity: 0.5; }
+[data-mode="light"] #btnEagleCifrado:not(.cif-on) .cif-ico { filter: brightness(0); opacity: 0.55; }
+/* F63: 🎼 Cifrado apagado (Águila, Tocar): la línea de compases lleva los
+   acordes, los patrones y la letra; fuera. Quedan secciones y comentarios;
+   las filas sin comentario, fuera. */
+body.eagle-mode.readonly.eagle-sin-cifrado #chart .row-wrap .bar-line,
+body.eagle-mode.readonly.eagle-sin-cifrado #chart .row-wrap .row-right,   /* F64: el ×N y el ▶ del patrón (batería) */
+body.eagle-mode.readonly.eagle-sin-cifrado #chart .section-lyric-input { display: none !important; }
+body.eagle-mode.readonly.eagle-sin-cifrado #chart .row-wrap:not(:has(.comment-input:not(:placeholder-shown))),
+body.eagle-mode.readonly.eagle-sin-cifrado:not(.eagle-comments) #chart .row-wrap { display: none !important; }
 
 /* Botón eagle activo. F59: !important en fondo, color y borde: el botón los
    lleva escritos en su etiqueta (style=""), que si no ganan siempre. */
@@ -17898,8 +17935,8 @@ body.immersive-ok.immersive-mode #btnImmersiveBack.hay-vuelta {
   justify-content: center;
   position: fixed;
   z-index: 9999;
-  right: 16px;
-  bottom: calc(44px + env(safe-area-inset-bottom));
+  right: 84px;                                     /* F61: en fila, a la izquierda del ✎ */
+  bottom: calc(12px + env(safe-area-inset-bottom));
   width: 26px;
   height: 24px;
   padding: 0;
@@ -17920,8 +17957,8 @@ body.immersive-ok.immersive-mode #btnImmersiveEdit {
   justify-content: center;
   position: fixed;
   z-index: 9999;
-  right: 16px;
-  bottom: calc(44px + env(safe-area-inset-bottom));
+  right: 50px;                                     /* F61: en fila, a la izquierda del ⛶ */
+  bottom: calc(12px + env(safe-area-inset-bottom));
   width: 26px;
   height: 24px;
   padding: 0;
@@ -17934,7 +17971,87 @@ body.immersive-ok.immersive-mode #btnImmersiveEdit {
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(0,0,0,0.45);
 }
-#btnImmersiveBack.hay-vuelta + #btnImmersiveEdit { bottom: calc(76px + env(safe-area-inset-bottom)); }
+/* F61: ■ mientras suena algo, entre 🎭 y ✎; el 🎭 se corre un hueco */
+#btnImmersiveStop { display: none; }
+body.immersive-ok.immersive-mode.ampliada-suena #btnImmersiveStop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: fixed;
+  z-index: 9999;
+  right: 84px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  font-size: 0.8rem;
+  line-height: 1;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--accent);
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+}
+body.immersive-ok.immersive-mode.ampliada-suena #btnImmersiveBack.hay-vuelta { right: 152px; }
+/* F62: el ⋯ entre ✎ y ■/🎭; 🎭 y ■ se corren un hueco */
+body.immersive-ok.immersive-mode #btnImmersiveBack.hay-vuelta { right: 118px; }
+body.immersive-ok.immersive-mode.ampliada-suena #btnImmersiveStop { right: 118px; }
+#btnImmersiveMas { display: none; }
+body.immersive-ok.immersive-mode #btnImmersiveMas {
+  display: flex; align-items: center; justify-content: center;
+  position: fixed; z-index: 9999; right: 84px; bottom: calc(12px + env(safe-area-inset-bottom));
+  width: 26px; height: 24px; padding: 0; font-size: 0.85rem; line-height: 1;
+  border: 1px solid var(--accent); border-radius: 4px; background: var(--surface); color: var(--accent);
+  cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+}
+/* F62: la barra. Abierta, el primer nivel se esconde. */
+#ampBarra { display: none; }
+body.immersive-ok.immersive-mode.amp-barra #ampBarra {
+  display: flex; align-items: center; gap: 6px;
+  position: fixed; z-index: 9998; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom));
+  padding: 5px; border: 1px solid var(--accent); border-radius: 11px; background: var(--surface);
+  box-shadow: 0 2px 12px rgba(0,0,0,0.5); touch-action: none;
+}
+body.amp-barra #btnImmersive, body.amp-barra #btnImmersiveBack, body.amp-barra #btnImmersiveEdit,
+body.amp-barra #btnImmersiveStop, body.amp-barra #btnImmersiveMas { display: none !important; }
+#ampBarra .ab-fijos { display: flex; gap: 6px; flex: 0 0 auto; }
+#ampBarra .ab-medio {
+  flex: 1; min-width: 0; display: flex; gap: 6px; align-items: center; overflow-x: auto; padding: 0 4px;
+  overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; --fl: 0px; --fr: 0px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%);
+}
+#ampBarra .ab-medio::-webkit-scrollbar { display: none; }
+#ampBarra .ab-medio.mas-izq { --fl: 18px; }
+#ampBarra .ab-medio.mas-der { --fr: 26px; }
+#ampBarra .ab-b {
+  flex: 0 0 auto; min-width: 34px; height: 34px; padding: 0 7px; position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--accent); border-radius: 7px; background: var(--surface); color: var(--accent);
+  font-family: var(--font-data); font-size: 15px; line-height: 1; cursor: pointer;
+}
+#ampBarra .ab-b.on { background: var(--accent); color: var(--bg); }
+#ampBarra .ab-b.redondo { border-radius: 50%; width: 34px; padding: 0; }
+#ampBarra .ab-b.cuadrado { border-radius: 3px; }
+#ampBarra .ab-p {
+  flex: 0 0 auto; height: 32px; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px;
+  border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text);
+  font-family: var(--font-data); font-size: 12px; white-space: nowrap; cursor: pointer;
+}
+#ampBarra .ab-p.on { border-color: var(--accent); color: var(--accent); background: var(--surface2); }
+#ampBarra .ab-p.lleno { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 700; }
+#ampBarra .ab-p.num { font-size: 15px; font-weight: 700; min-width: 38px; justify-content: center; color: var(--accent); }
+#ampBarra .ab-p.parte { border-color: var(--ic); }
+#ampBarra .ab-p.parte.on { background: var(--ic); color: #111; border-color: var(--ic); }
+#ampBarra .ab-p.info { cursor: default; color: var(--muted); }
+#ampBarra .ab-p.tiempo { font-variant-numeric: tabular-nums; }
+#ampBarra .ab-sep { flex: 0 0 auto; width: 2px; height: 26px; margin: 0 2px; border-radius: 1px;
+  background: color-mix(in srgb, var(--accent) 70%, transparent); }
+#ampBarra .punto::after { content: ''; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--accent2); border: 1px solid var(--surface); }
+#ampBarra input.ab-bpm { width: 64px; height: 32px; border: 1px solid var(--accent); border-radius: 16px;
+  background: var(--bg); color: var(--text); font: 700 16px var(--font-data); text-align: center; outline: none; }
 body.readonly #btnImmersiveEdit .ie-tocar,
 body:not(.readonly) #btnImmersiveEdit .ie-editar { display: none; }
 /* F55: el punto de «sin guardar» */
@@ -17985,6 +18102,9 @@ body.immersive-mode #ampliadaTitulo {
   #btnImmersive { display: none !important; }
   #btnImmersiveBack { display: none !important; }
   #btnImmersiveEdit { display: none !important; }
+  #btnImmersiveStop { display: none !important; }
+  #btnImmersiveMas { display: none !important; }
+  #ampBarra { display: none !important; }
 }
 
 /* Transición suave del header */
@@ -18196,7 +18316,8 @@ function toggleEagleMode() {
     toggles.style.display = 'flex';
 
     _eagleComments = false;
-    document.body.classList.remove('eagle-no-sections', 'eagle-comments');
+    _eagleCifrado = true;   // F63
+    document.body.classList.remove('eagle-no-sections', 'eagle-comments', 'eagle-sin-cifrado');
 
     if (_readonly) {
       // Tocar: secciones ON por defecto. Se deja en false y se llama al
@@ -18239,7 +18360,7 @@ function toggleEagleMode() {
     btn.classList.remove('eagle-on');
     btn.title = 'Modo Águila — vista compacta';
     toggles.style.display = 'none';
-    document.body.classList.remove('eagle-no-sections', 'eagle-comments');
+    document.body.classList.remove('eagle-no-sections', 'eagle-comments', 'eagle-sin-cifrado');
     _eagleDeactivateSection();
     document.querySelectorAll('.eagle-sec-label-global').forEach(el => el.remove());
     // Limpiar colores inline
@@ -18288,6 +18409,30 @@ function eagleToggleComments() {
   _eagleUpdateToggleBtns();
 }
 
+// F63: 🎼 Cifrado. Apagarlo enciende 💬 (es a lo que se apaga). La misma
+// fila a la misma altura (F25): al quitar compases la página encoge.
+let _eagleCifrado = true;
+// El ancla, por SECCIÓN (las filas pueden desaparecer): la primera a la vista,
+// a su altura; si la mirabas por la mitad, arriba del todo.
+function _anclaSeccionTomar() {
+  if (typeof _anclaCabecera !== 'function') return null;
+  const lim = _anclaCabecera();
+  for (const el of document.querySelectorAll('#chart .section-block[data-secid]')) {
+    if (el.offsetParent === null) continue;
+    const r = el.getBoundingClientRect();
+    if (r.bottom > lim + 1) return { sel: `.section-block[data-secid="${el.dataset.secid}"]`, sec: el.dataset.secid, off: Math.max(0, r.top - lim) };
+  }
+  return null;
+}
+function eagleToggleCifrado() {
+  const ancla = _anclaSeccionTomar();
+  _eagleCifrado = !_eagleCifrado;
+  if (!_eagleCifrado && !_eagleComments) eagleToggleComments();
+  document.body.classList.toggle('eagle-sin-cifrado', !_eagleCifrado);
+  _eagleUpdateToggleBtns();
+  if (ancla) { _anclaPoner(ancla); requestAnimationFrame(() => requestAnimationFrame(() => _anclaPoner(ancla))); }
+}
+
 function _eagleUpdateToggleBtns() {
   const btnSec = document.getElementById('btnEagleSections');
   const btnCom = document.getElementById('btnEagleComments');
@@ -18300,6 +18445,13 @@ function _eagleUpdateToggleBtns() {
     btnCom.style.background  = _eagleComments ? 'var(--accent2)' : 'transparent';
     btnCom.style.color       = _eagleComments ? '#fff'           : 'var(--muted)';
     btnCom.style.borderColor = _eagleComments ? 'var(--accent2)' : 'var(--border)';
+  }
+  const btnCif = document.getElementById('btnEagleCifrado');   // F63
+  if (btnCif) {
+    btnCif.classList.toggle('cif-on', _eagleCifrado);   // F66: el icono, del color de la letra
+    btnCif.style.background  = _eagleCifrado ? 'var(--accent)' : 'transparent';
+    btnCif.style.color       = _eagleCifrado ? 'var(--bg)'     : 'var(--muted)';
+    btnCif.style.borderColor = _eagleCifrado ? 'var(--accent)' : 'var(--border)';
   }
 }
 
@@ -18329,6 +18481,7 @@ function _immersiveUpdateButtonVisibility() {
 
 function _immersiveDeactivate() {
   _immersiveActive = false;
+  if (typeof ampBarraCerrar === 'function') ampBarraCerrar();   // F62
   const btn = document.getElementById('btnImmersive');
   const header = document.querySelector('.header');
   const keyBar = document.getElementById('songKeyBar');
@@ -18364,6 +18517,213 @@ function toggleImmersive() {
     _immersiveDeactivate();
   }
 }
+
+// F61: ¿suena algo? Audio de la canción o de una sección, la pantalla
+// corriendo (Manual) o siguiendo al audio (Sync). Se mira cada medio segundo
+// solo con la ampliada puesta: el ■ sale y se va solo.
+function _ampliadaSuena() {
+  const on = el => !!el && !el.paused;
+  return !!((typeof _syncPlaying !== 'undefined' && _syncPlaying) || (typeof _scrolling !== 'undefined' && _scrolling)
+    || on(typeof _spb !== 'undefined' && _spb.audio) || on(typeof _secAudioEl !== 'undefined' && _secAudioEl)
+    || on(typeof _activeAudioEl !== 'undefined' && _activeAudioEl) || on(typeof _syncAudioEl !== 'undefined' && _syncAudioEl));
+}
+function _ampliadaSuenaMirar() {
+  document.body.classList.toggle('ampliada-suena', !!_immersiveActive && _ampliadaSuena());
+}
+setInterval(_ampliadaSuenaMirar, 500);
+// ■: para lo que suene, como sus propios botones. Sync, con su ⏹ (con 🐯,
+// para a todos, F41); el audio de la canción, con su ⏸ (si sigues al
+// director, te lo dice, F43).
+function ampliadaParar() {
+  if (typeof _syncPlaying !== 'undefined' && _syncPlaying) syncTogglePlay(_syncMode);
+  if (typeof _scrolling !== 'undefined' && _scrolling) stopScroll();
+  if (typeof _spb !== 'undefined' && _spb.audio && !_spb.audio.paused) spbToggle();
+  if (typeof _secAudioEl !== 'undefined' && _secAudioEl && !_secAudioEl.paused) stopAllSectionAudio();
+  if (typeof _activeAudioEl !== 'undefined' && _activeAudioEl && !_activeAudioEl.paused) stopSongAudio();
+  _ampliadaSuenaMirar();
+}
+
+// ══════════════════════════════════════════════
+// F62 · BARRA DE LA AMPLIADA (fase 2)
+// Cada botón llama a lo que la app ya hace. Se repinta al tocar (sin mover
+// el botón tocado) y cada medio segundo si algo ha cambiado (tiempo, play…).
+// ══════════════════════════════════════════════
+let _ampAbierta = false, _ampFirma = '';
+function _ampEsc(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function _ampTieneAudio() { return !!(songData && songData.audio && songData.audio.src); }
+function _ampModoSync() { return document.body.classList.contains('sync-on'); }
+function _ampAudioSuena() { return !!(_spb.audio && !_spb.audio.paused); }
+function _ampTiempo() { return _spbFmt(_spb.audio ? _spb.audio.currentTime : 0); }
+function _ampVelocidad() { const e = document.getElementById('scrollSpeed'); return e ? e.value : '3'; }
+function _ampVisible(id) { const e = document.getElementById(id); return !!e && getComputedStyle(e).display !== 'none'; }
+
+function _ampMedioHTML() {
+  const B = (id, txt, cls, label) => `<button class="ab-b ${cls || ''}" data-ab="${id}" aria-label="${_ampEsc(label || id)}">${txt}</button>`;
+  const P = (id, txt, cls, extra) => `<button class="ab-p ${cls || ''}" data-ab="${id}" ${extra || ''}>${txt}</button>`;
+  const SEP = '<span class="ab-sep"></span>';
+  const tocar = _readonly, o = [];
+  const grupos = [];
+  const cambios = [B('deshacer', '↶', '', 'Deshacer'), B('rehacer', '↷', '', 'Rehacer'),
+    B('guardar', '☁', (typeof _hayCambios === 'function' && _hayCambios()) ? 'punto' : '', 'Guardar')];
+  const audio = _ampTieneAudio() ? [B('audioPlay', _ampAudioSuena() ? '■' : '▶', 'redondo' + (_ampAudioSuena() ? ' on' : ''), 'Escuchar el audio'),
+    P('menos5', '−5'), P('mas5', '+5'), P('tiempo', _ampTiempo(), 'info tiempo'),
+    P('rate', Math.round(_spb.speed * 100) + '%'), P('bucle', '⟳', _spb.loop ? 'on' : '')] : [];
+  if (!tocar) grupos.push(cambios);
+  if (audio.length) grupos.push(audio);
+  if (tocar) {
+    const sync = _ampModoSync(), va = sync ? _syncPlaying : _scrolling;
+    const pant = [P('modoScroll', sync ? 'Sync' : 'Manual', 'lleno'),
+      B('pantallaPlay', va ? '■' : '▶', 'cuadrado' + (va ? ' on' : ''), sync ? 'La pantalla sigue al audio' : 'La pantalla corre sola')];
+    if (!sync) pant.push(P('vel', _ampVelocidad(), 'num'));
+    pant.push(P('calibrar', '🎯'), P('banda', '🐯', (typeof _bandaActive !== 'undefined' && _bandaActive) ? 'on' : ''));
+    grupos.push(pant);
+  }
+  const todos = _activeInst.has('all');
+  grupos.push([P('parte-all', '💫 T', 'parte' + (todos ? ' on' : ''), 'style="--ic:var(--accent)"'),
+    ...instVisibles().map(i => P('parte-' + i.key, i.icon + ' ' + _ampEsc(i.short || i.label), 'parte' + (_activeInst.has(i.key) ? ' on' : ''), `style="--ic:${i.color}"`))]);
+  const vistas = [P('aguila', '🦅', _eagleOn ? 'on' : '')];
+  if (_eagleOn && tocar) vistas.push(P('secciones', '☰', _eagleSections ? 'on' : ''));
+  if (_eagleOn) vistas.push(P('comentarios', '💬', _eagleComments ? 'on' : ''));
+  if (_eagleOn && tocar) vistas.push(P('cifrado', '🎼', _eagleCifrado ? 'on' : ''));   // F63
+  grupos.push(vistas);
+  const ton = (songData && songData.key) || '—', bpm = (songData && songData.bpm) || '—';
+  grupos.push([P('ton', 'TON ' + _ampEsc(ton), tocar ? 'info' : ''), P('bpm', 'BPM ' + _ampEsc(bpm), tocar ? 'info' : ''), P('audioCambiar', '🎵 audio')]);
+  const otras = [P('partitura', '🥁'), P('estructura', '🗺'), P('letra', '🎤')];
+  if (_ampVisible('btnNotes')) otras.push(P('notas', '📝'));
+  if (_ampVisible('btnVersions')) otras.push(P('versiones', '💡💿'));
+  grupos.push(otras);
+  grupos.push([P('tema', '🌙')]);
+  return grupos.map(g => g.join('')).join(SEP);
+}
+function _ampFijosHTML() {
+  const B = (id, txt, cls, label) => `<button class="ab-b ${cls || ''}" data-ab="${id}" aria-label="${_ampEsc(label)}">${txt}</button>`;
+  const back = document.getElementById('btnImmersiveBack');
+  const izq = (back && back.classList.contains('hay-vuelta') ? B('volver', _ampEsc(back.textContent), '', back.title || 'Volver') : '')
+    + B('mas', '⋯', 'on', 'Cerrar opciones');
+  const sucio = typeof _hayCambios === 'function' && _hayCambios();
+  const der = B('modo', _readonly ? '✎' : '👁', !_readonly && sucio ? 'punto' : '', _readonly ? 'Pasar a Editar' : 'Pasar a Tocar')
+    + B('ampliada', '⛶', 'on', 'Salir de la pantalla ampliada');
+  return [izq, der];
+}
+function _ampEstado() {   // lo que, si cambia, pide repintar
+  return [_readonly, _ampTieneAudio(), _ampAudioSuena(), _spb.speed, _spb.loop, _ampModoSync(), _syncPlaying, _scrolling,
+    _ampVelocidad(), typeof _bandaActive !== 'undefined' && _bandaActive, [..._activeInst].join(','), _eagleOn, _eagleSections, _eagleComments, _eagleCifrado,
+    songData && songData.key, songData && songData.bpm, typeof _hayCambios === 'function' && _hayCambios(), _themeIdx,
+    _ampVisible('btnNotes'), _ampVisible('btnVersions'), (document.getElementById('btnImmersiveBack') || {}).className].join('|');
+}
+function ampBarraPintar(ancla) {
+  const medio = document.getElementById('ampMedio');
+  if (!medio) return;
+  if (document.getElementById('ampBpm')) return;   // escribiendo el BPM: no repintar
+  const a = ancla && medio.querySelector(`[data-ab="${ancla}"]`), antes = a ? a.getBoundingClientRect().left : null;
+  const [izq, der] = _ampFijosHTML();
+  document.getElementById('ampIzq').innerHTML = izq;
+  document.getElementById('ampDer').innerHTML = der;
+  const x = medio.scrollLeft;
+  medio.innerHTML = _ampMedioHTML();
+  medio.scrollLeft = x;
+  if (antes !== null) { const b = medio.querySelector(`[data-ab="${ancla}"]`); if (b) medio.scrollLeft += b.getBoundingClientRect().left - antes; }
+  _ampBordes();
+  _ampFirma = _ampEstado();
+}
+function _ampBordes() {
+  const m = document.getElementById('ampMedio'); if (!m) return;
+  m.classList.toggle('mas-izq', m.scrollLeft > 2);
+  m.classList.toggle('mas-der', m.scrollLeft + m.clientWidth < m.scrollWidth - 2);
+}
+function ampBarraAbrir() {
+  _ampAbierta = true;
+  document.body.classList.add('amp-barra');
+  ampBarraPintar();
+  const m = document.getElementById('ampMedio'); if (m) { m.scrollLeft = 0; _ampBordes(); }   // siempre desde el principio
+}
+function ampBarraCerrar() {
+  _ampAbierta = false;
+  document.body.classList.remove('amp-barra');
+  if (typeof closeSpeedPicker === 'function' && typeof _speedPickerOpen !== 'undefined' && _speedPickerOpen) closeSpeedPicker();
+}
+setInterval(() => {   // el tiempo, sin repintar (no corta un toque a medias); lo demás, si cambió
+  if (!_ampAbierta) return;
+  const t = document.querySelector('#ampMedio [data-ab="tiempo"]'); if (t) t.textContent = _ampTiempo();
+  if (_ampEstado() !== _ampFirma) ampBarraPintar();
+}, 500);
+
+const _AMP_CIERRA = { calibrar: () => openCalibModal(), audioCambiar: () => openAudioModal('song', null),
+  partitura: () => drumScoreOpen(), estructura: () => estructuraOpen(), letra: () => lyricsOpen(),
+  notas: () => notesOpenPanel(), versiones: () => versionsOpenPanel() };
+function _ampBpmEditar(chip) {   // el BPM, escrito en la propia barra (el de la cabecera no se ve)
+  const inp = document.createElement('input');
+  inp.id = 'ampBpm'; inp.className = 'ab-bpm'; inp.type = 'number'; inp.min = 40; inp.max = 240;
+  inp.value = parseInt(songData && songData.bpm) || ''; inp.placeholder = '90';
+  let hecho = false;
+  const guardar = () => {
+    if (hecho) return; hecho = true;
+    const v = parseInt(inp.value);
+    if (String(v) !== String(songData.bpm || '')) {
+      saveUndo();
+      if (!isNaN(v)) songData.bpm = Math.min(240, Math.max(40, v)); else delete songData.bpm;
+      if (typeof _syncBpmPill === 'function') _syncBpmPill();
+    }
+    inp.remove(); ampBarraPintar('bpm');
+  };
+  inp.addEventListener('blur', guardar);
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+  chip.replaceWith(inp); inp.focus(); inp.select();
+}
+function _ampAccion(id, el) {
+  if (id === 'mas') return ampBarraCerrar();
+  if (id === 'volver') { ampBarraCerrar(); return immersiveBack(); }
+  if (id === 'modo') return toggleReadonly();
+  if (id === 'ampliada') { ampBarraCerrar(); return toggleImmersive(); }
+  if (_AMP_CIERRA[id]) { ampBarraCerrar(); return _AMP_CIERRA[id](); }
+  switch (id) {
+    case 'deshacer': return undo();
+    case 'rehacer': return redo();
+    case 'guardar': return saveSongCloud().then(() => ampBarraPintar('guardar'));
+    case 'audioPlay': return spbToggle();
+    case 'menos5': return spbSeek(-5);
+    case 'mas5': return spbSeek(5);
+    case 'rate': { const R = [100, 90, 80, 70, 110, 120], v = Math.round(_spb.speed * 100); return spbSetSpeed(R[(R.indexOf(v) + 1) % R.length] || 100); }
+    case 'bucle': return spbToggleLoop();
+    case 'modoScroll': return setScrollMode(_ampModoSync() ? 'manual' : 'sync');
+    case 'pantallaPlay': return _ampModoSync() ? syncPlayPressed() : manualToggleScroll();
+    case 'vel': return openSpeedPicker(el);
+    case 'banda': return toggleBanda();
+    case 'aguila': return toggleEagleMode();
+    case 'secciones': return eagleToggleSections();
+    case 'comentarios': return eagleToggleComments();
+    case 'cifrado': return eagleToggleCifrado();   // F63
+    case 'ton': {   // su cuadro sale debajo de lo que lo abre: desde la barra, encima
+      if (_readonly) return null;
+      openKeyPopup(el);
+      if (_keyPopup) { const r = el.getBoundingClientRect(); _keyPopup.style.top = Math.max(8, r.top - _keyPopup.offsetHeight - 8) + 'px'; }
+      return null;
+    }
+    case 'bpm': return _readonly ? null : _ampBpmEditar(el);
+    case 'tema': _themeIdx = (_themeIdx + 1) % _themes.length; return applyTheme(_themeIdx);   // como el selector de temas
+  }
+  if (id.startsWith('parte-')) return toggleInstFilter(id.slice(6));
+}
+document.getElementById('ampBarra').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-ab]');
+  if (!b) return;
+  const id = b.dataset.ab, enMedio = !!b.closest('#ampMedio');
+  const r = _ampAccion(id, b);
+  if (_ampAbierta && id !== 'vel' && id !== 'ton' && id !== 'bpm') ampBarraPintar(enMedio ? id : null);
+  return r;
+});
+document.getElementById('ampMedio').addEventListener('scroll', _ampBordes, { passive: true });
+// Deslizar la barra no mueve la canción (F58); la rueda, de lado
+document.getElementById('ampBarra').addEventListener('touchmove', ev => { if (!ev.target.closest('#ampMedio')) ev.preventDefault(); }, { passive: false });
+document.getElementById('ampBarra').addEventListener('wheel', ev => {
+  const m = document.getElementById('ampMedio');
+  if (!ev.target.closest('#ampMedio')) { ev.preventDefault(); return; }
+  if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) { m.scrollLeft += ev.deltaY; ev.preventDefault(); }
+}, { passive: false });
+// Tocar la canción la cierra
+document.addEventListener('click', ev => {
+  if (_ampAbierta && ev.target.closest && ev.target.closest('#zoomWrapper')) ampBarraCerrar();
+}, true);
 
 // F52: volver desde la ampliada. Primero se quita (si no, se queda puesta y
 // el ⛶ flotando encima de la pantalla a la que vuelves); luego, lo mismo que
