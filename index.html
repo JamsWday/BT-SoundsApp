@@ -6494,16 +6494,20 @@ async function showLibrary() {
 async function loadSongPlays() {
   _songPlays = {};
   if (!BAND.id) return;
-  const { data, error } = await _sb.from('song_plays')
-    .select('song_id, veces, cal_events(date, type)')
+  let { data, error } = await _sb.from('song_plays')
+    .select('song_id, veces, cal_events(date, type, time)')   // F68: y la hora
     .eq('banda_id', BAND.id);
+  if (error) {   // F68: si la hora diera guerra, la regla de antes (por día)
+    ({ data, error } = await _sb.from('song_plays')
+      .select('song_id, veces, cal_events(date, type)')
+      .eq('banda_id', BAND.id));
+  }
   if (error) return;
-  // Un evento que todavia no ha pasado es un PLAN: no cuenta como
+  // Un evento que todavia no ha empezado es un PLAN: no cuenta como
   // tocada. Si contara, el numero iria por delante de la realidad y la
-  // "ultima vez" podria caer en el futuro.
-  const _hoy = _dateStr(new Date());
+  // "ultima vez" podria caer en el futuro. F68: desde su hora.
   (data || []).forEach(r => {
-    if (!r.cal_events || !r.cal_events.date || r.cal_events.date > _hoy) return;
+    if (!r.cal_events || !_evEmpezado(r.cal_events)) return;
     const k = String(r.song_id);
     const e = _songPlays[k] || (_songPlays[k] = { sesiones: 0, pasadas: 0, ultima: null, directo: 0 });
     e.sesiones++;
@@ -7426,7 +7430,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261130.2";
+const APP_VERSION = "20261201.4";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -8612,6 +8616,7 @@ function render(scrollTargetId) {
   if (typeof _eagleOn !== 'undefined' && _eagleOn) {
     _eagleApplySectionColors();
     _eagleBindSections();
+    _eagleReabrir();   // F67: en Editar, la sección abierta sigue abierta
     // Regenerar los labels de sección tras pintar. Antes solo en Editar: en
     // Tocar, abrir la siguiente canción (concierto, Ensayar…) los borraba
     // aunque el ☰ siguiera encendido (F50, medido: 15 → 0).
@@ -13283,6 +13288,12 @@ function _ensRender() {
   lbl.textContent = _ensayo.rotulo;
 
   const p = _ensPlay();
+  // F68: abierto antes de la hora, al llegar la hora (al pasar de canción)
+  // ya hay contador.
+  if (_ensayo.futuro) {
+    const _ev = (_calEvents || []).find(e => String(e.id) === String(_ensayo.eventId));
+    if (_ev && _evEmpezado(_ev)) _ensayo.futuro = false;
+  }
   // En un evento que no ha pasado todavia no hay pasadas que contar: es
   // un plan. Misma regla que en la lista del panel, sin inventar nada.
   if (!p || _ensayo.futuro) { blk.style.display = 'none'; return; }
@@ -13307,7 +13318,6 @@ function ensayoOpen(eventId) {
   const plays = (typeof _calPlays !== 'undefined' && _calPlays[eventId]) || [];
   if (!plays.length) { alert('Esa lista no tiene canciones todavia.'); return; }
   const ev  = (_calEvents || []).find(e => String(e.id) === String(eventId));
-  const hoy = _dateStr(new Date());
   const icon = !ev ? '🎸' : ev.type === 'ensayo' ? '🎸' : ev.type === 'concierto' ? '🎤' : '📌';
   const d = ev && ev.date ? new Date(ev.date + 'T12:00:00') : null;
   const fecha = d ? d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }) : '';
@@ -13315,7 +13325,7 @@ function ensayoOpen(eventId) {
   _ensayo = {
     eventId: eventId,
     date:    ev ? ev.date : null,
-    futuro:  !!(ev && ev.date > hoy),
+    futuro:  !!(ev && !_evEmpezado(ev)),   // F68: hasta su hora
     rotulo:  [icon + ' ' + ((ev && ev.title) || 'Lista'), fecha].filter(Boolean).join(' · ')
   };
 
@@ -17809,7 +17819,6 @@ body.eagle-mode.readonly [id^="eagleSecLabel-ind-"]::after {
 
 /* ☰ Secciones — solo visible en Tocar */
 body:not(.readonly) #btnEagleSections { display: none !important; }
-body:not(.readonly) #btnEagleCifrado { display: none !important; }   /* F63: como ☰, solo en Tocar */
 /* F66: el 🎼 del color de la letra. Encendido: negro en los oscuros, blanco
    en los claros. Apagado: gris como su letra. */
 #btnEagleCifrado .cif-ico { display: inline-block; }
@@ -17817,14 +17826,22 @@ body:not(.readonly) #btnEagleCifrado { display: none !important; }   /* F63: com
 [data-mode="light"] #btnEagleCifrado.cif-on .cif-ico { filter: brightness(0) invert(1); }
 #btnEagleCifrado:not(.cif-on) .cif-ico { filter: brightness(0) invert(1); opacity: 0.5; }
 [data-mode="light"] #btnEagleCifrado:not(.cif-on) .cif-ico { filter: brightness(0); opacity: 0.55; }
-/* F63: 🎼 Cifrado apagado (Águila, Tocar): la línea de compases lleva los
+/* F63: 🎼 Cifrado apagado (Águila): la línea de compases lleva los
    acordes, los patrones y la letra; fuera. Quedan secciones y comentarios;
-   las filas sin comentario, fuera. */
+   las filas sin comentario, fuera.
+   F67: también en Editar, salvo la sección que tocas (eagle-active), que se
+   ve entera para escribir y cambiar. Y una línea cuyo comentario borras no
+   se va mientras escribes (:focus-within); se va al salir de la caja. */
 body.eagle-mode.readonly.eagle-sin-cifrado #chart .row-wrap .bar-line,
 body.eagle-mode.readonly.eagle-sin-cifrado #chart .row-wrap .row-right,   /* F64: el ×N y el ▶ del patrón (batería) */
-body.eagle-mode.readonly.eagle-sin-cifrado #chart .section-lyric-input { display: none !important; }
+body.eagle-mode.readonly.eagle-sin-cifrado #chart .section-lyric-input,
+body.eagle-mode:not(.readonly).eagle-sin-cifrado #chart .section-block:not(.eagle-active) .row-wrap .bar-line,
+body.eagle-mode:not(.readonly).eagle-sin-cifrado #chart .section-block:not(.eagle-active) .row-wrap .row-right,
+body.eagle-mode:not(.readonly).eagle-sin-cifrado #chart .section-block:not(.eagle-active) .section-lyric-input { display: none !important; }
 body.eagle-mode.readonly.eagle-sin-cifrado #chart .row-wrap:not(:has(.comment-input:not(:placeholder-shown))),
-body.eagle-mode.readonly.eagle-sin-cifrado:not(.eagle-comments) #chart .row-wrap { display: none !important; }
+body.eagle-mode.readonly.eagle-sin-cifrado:not(.eagle-comments) #chart .row-wrap,
+body.eagle-mode:not(.readonly).eagle-sin-cifrado #chart .section-block:not(.eagle-active) .row-wrap:not(:has(.comment-input:not(:placeholder-shown))):not(:focus-within),
+body.eagle-mode:not(.readonly).eagle-sin-cifrado:not(.eagle-comments) #chart .section-block:not(.eagle-active) .row-wrap { display: none !important; }
 
 /* Botón eagle activo. F59: !important en fondo, color y borde: el botón los
    lleva escritos en su etiqueta (style=""), que si no ganan siempre. */
@@ -18232,17 +18249,30 @@ function _eagleActivateSection(block, e) {
   }
   // En Tocar: si secciones globales están activas, el click no hace nada
   if (_readonly && _eagleSections) return;
+  // F67: en Editar, tocar DENTRO para escribir o cambiar algo (comentario,
+  // letra, ×N, un botón) no abre ni cierra: eso, su nombre o un hueco. Antes
+  // la cerraba y se iban los + y el ⠿ mientras escribías.
+  if (!_readonly && e && e.target && e.target.closest && e.target.closest(_EAGLE_TOQUE_DENTRO)) return;
 
   e.stopPropagation();
 
   // Toggle: si era la misma, cerrar
   if (_eagleActiveBlock === block) {
+    const a = !_readonly ? _eagleAnclaDe(block) : null;   // F67
     _eagleDeactivateSection();
+    if (a) _eagleAjustar(a);
     return;
   }
 
-  // En editar: cerrar la anterior antes de abrir la nueva
-  if (!_readonly) _eagleDeactivateSection();
+  // En editar: cerrar la anterior antes de abrir la nueva. F67: la que
+  // tocas, quieta (cerrar otra de más arriba encoge la página).
+  if (!_readonly) {
+    const a = _eagleAnclaDe(block);
+    _eagleDeactivateSection();
+    _eagleAbrirEditar(block);
+    _eagleAjustar(a);
+    return;
+  }
 
   _eagleActiveBlock = block;
   block.classList.add('eagle-active');
@@ -18266,12 +18296,58 @@ function _eagleActivateSection(block, e) {
       block.insertBefore(tag, block.firstChild);
     }
     // Sin listener de click fuera — solo toggle en la misma sección
-  } else {
-    // En editar: cerrar al click fuera
-    _eagleClickOutside = (ev) => {
-      if (!block.contains(ev.target)) _eagleDeactivateSection();
-    };
-    setTimeout(() => document.addEventListener('click', _eagleClickOutside), 10);
+  }
+}
+
+// F67: lo que se toca para escribir o cambiar algo dentro de una sección.
+const _EAGLE_TOQUE_DENTRO = 'input, textarea, select, button, a, [contenteditable="true"], .chord-pill, .add-chord-in-bar, .drag-handle';
+// Abrir una sección en Editar (al tocarla y al repintar). Se cierra con un
+// toque en OTRA parte de la canción: el cuadro de acordes, los menús o la
+// cabecera viven fuera de #chart y ya no la cierran.
+function _eagleAbrirEditar(block) {
+  _eagleActiveBlock = block;
+  block.classList.add('eagle-active');
+  const fuera = (ev) => {
+    if (block.contains(ev.target)) return;
+    const chart = document.getElementById('chart');
+    if (!chart || !chart.contains(ev.target)) return;
+    const a = _eagleAnclaToque(ev.target) || _eagleAnclaDe(block);   // lo tocado, quieto
+    _eagleDeactivateSection();
+    _eagleAjustar(a);
+  };
+  _eagleClickOutside = fuera;
+  setTimeout(() => { if (_eagleClickOutside === fuera) document.addEventListener('click', fuera); }, 10);
+}
+// Repintar crea secciones nuevas: la que estaba abierta en Editar, abierta.
+function _eagleReabrir() {
+  const viejo = _eagleActiveBlock;
+  if (!viejo || viejo.isConnected) return;
+  const id = viejo.dataset && viejo.dataset.secid;
+  _eagleDeactivateSection();
+  if (_readonly || !id) return;
+  const nuevo = document.querySelector(`#chart .section-block[data-secid="${id}"]`);
+  if (nuevo) _eagleAbrirEditar(nuevo);
+}
+// Anclas (F25): la sección, a su altura (si la mirabas por la mitad, arriba
+// del todo); o lo que se ha tocado, exactamente donde estaba.
+function _eagleAnclaDe(block) {
+  if (!block || !block.dataset || !block.dataset.secid || typeof _anclaCabecera !== 'function') return null;
+  return { sel: `.section-block[data-secid="${block.dataset.secid}"]`, sec: block.dataset.secid,
+           off: Math.max(0, block.getBoundingClientRect().top - _anclaCabecera()) };
+}
+function _eagleAnclaToque(el) {
+  const t = el && el.closest ? el.closest('#chart [data-rowid], #chart .section-block[data-secid]') : null;
+  if (!t || typeof _anclaCabecera !== 'function') return null;
+  const attr = t.dataset.rowid ? 'data-rowid' : 'data-secid';
+  const sec = t.closest('[data-secid]');
+  return { sel: `[${attr}="${t.getAttribute(attr)}"]`, sec: sec ? sec.dataset.secid : null,
+           off: t.getBoundingClientRect().top - _anclaCabecera() };
+}
+function _eagleAjustar(a) {
+  if (typeof _textosAjustarYa === 'function') _textosAjustarYa();   // las cajas que acaban de salir
+  if (a && typeof _anclaPoner === 'function') {
+    _anclaPoner(a);
+    requestAnimationFrame(() => requestAnimationFrame(() => _anclaPoner(a)));
   }
 }
 
@@ -18411,6 +18487,7 @@ function eagleToggleComments() {
 
 // F63: 🎼 Cifrado. Apagarlo enciende 💬 (es a lo que se apaga). La misma
 // fila a la misma altura (F25): al quitar compases la página encoge.
+// F67: también en Editar (allí la sección que tocas se abre entera).
 let _eagleCifrado = true;
 // El ancla, por SECCIÓN (las filas pueden desaparecer): la primera a la vista,
 // a su altura; si la mirabas por la mitad, arriba del todo.
@@ -18430,6 +18507,7 @@ function eagleToggleCifrado() {
   if (!_eagleCifrado && !_eagleComments) eagleToggleComments();
   document.body.classList.toggle('eagle-sin-cifrado', !_eagleCifrado);
   _eagleUpdateToggleBtns();
+  if (_eagleCifrado && typeof _textosAjustarYa === 'function') _textosAjustarYa();   // F67: pintadas ocultas, medían mal
   if (ancla) { _anclaPoner(ancla); requestAnimationFrame(() => requestAnimationFrame(() => _anclaPoner(ancla))); }
 }
 
@@ -18584,7 +18662,7 @@ function _ampMedioHTML() {
   const vistas = [P('aguila', '🦅', _eagleOn ? 'on' : '')];
   if (_eagleOn && tocar) vistas.push(P('secciones', '☰', _eagleSections ? 'on' : ''));
   if (_eagleOn) vistas.push(P('comentarios', '💬', _eagleComments ? 'on' : ''));
-  if (_eagleOn && tocar) vistas.push(P('cifrado', '🎼', _eagleCifrado ? 'on' : ''));   // F63
+  if (_eagleOn) vistas.push(P('cifrado', '🎼', _eagleCifrado ? 'on' : ''));   // F63 · F67: también en Editar
   grupos.push(vistas);
   const ton = (songData && songData.key) || '—', bpm = (songData && songData.bpm) || '—';
   grupos.push([P('ton', 'TON ' + _ampEsc(ton), tocar ? 'info' : ''), P('bpm', 'BPM ' + _ampEsc(bpm), tocar ? 'info' : ''), P('audioCambiar', '🎵 audio')]);
@@ -19208,6 +19286,9 @@ document.addEventListener('DOMContentLoaded', function() {
 .cal-avail-dot.mine:hover { transform: scale(1.15); }
 .cal-avail-dot.yes { background: rgba(61,186,110,0.35); color: #3dba6e; border-color: #3dba6e; }
 .cal-avail-dot.no  { background: rgba(232,64,64,0.35);  color: #ff6666; border-color: #e84040; }
+/* F69: por confirmar (puede ese día; falta confirmar la hora del evento) */
+.cal-avail-dot.pend { background: rgba(232,200,64,0.32); color: #e8c840; border-color: #e8c840; }
+[data-mode="light"] .cal-avail-dot.pend { color: #8a6d00; border-color: #c9a400; }
 
 /* Size classes for 1-4 visible avatars */
 .cal-avail-zone[data-count="1"] .cal-avail-dot { width:20px; height:20px; font-size:0.65rem; }
@@ -19473,7 +19554,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
 .cal-day-panel {
   position: fixed; top: 0; right: -420px; width: 420px; max-width: 100vw;
-  height: 100vh; z-index: 8000;
+  height: 100vh; height: 100dvh; z-index: 8000;   /* F70: dvh, lo que se ve (Android) */
   background: var(--surface);
   border-left: 2px solid var(--accent2);
   display: flex; flex-direction: column;
@@ -19510,6 +19591,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
 .cal-panel-body {
   flex: 1; overflow-y: auto; padding: 14px 16px;
+  /* F70: con viewport-fit=cover la barra de ■ ● ◀ puede ir encima: su hueco */
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   display: flex; flex-direction: column; gap: 14px;
 }
 
@@ -19569,6 +19652,8 @@ document.addEventListener('DOMContentLoaded', function() {
 .cal-member-avatar.yes { background: rgba(61,186,110,0.2); color: #3dba6e; border-color: #3dba6e; }
 .cal-member-avatar.no  { background: rgba(232,64,64,0.2);  color: #ff6666; border-color: #e84040; }
 .cal-member-avatar.none { background: var(--dim); color: var(--muted); }
+.cal-member-avatar.pend { background: rgba(232,200,64,0.2); color: #e8c840; border-color: #e8c840; }   /* F69 */
+[data-mode="light"] .cal-member-avatar.pend { color: #8a6d00; border-color: #c9a400; }
 .cal-member-info { flex: 1; min-width: 0; }
 .cal-member-name { font-family: var(--font-body); font-size: 0.82rem; color: var(--text); }
 .cal-member-role { font-family: var(--font-data); font-size: 0.6rem; color: var(--muted); }
@@ -19576,6 +19661,8 @@ document.addEventListener('DOMContentLoaded', function() {
 .cal-member-status.yes { color: #3dba6e; }
 .cal-member-status.no  { color: #ff6666; }
 .cal-member-status.none { color: var(--dim); }
+.cal-member-status.pend { color: #e8c840; }   /* F69 */
+[data-mode="light"] .cal-member-status.pend { color: #8a6d00; }
 
 /* Events section */
 .cal-panel-events-title {
@@ -19680,6 +19767,12 @@ document.addEventListener('DOMContentLoaded', function() {
 }
 .ev-att.yes { background:rgba(61,186,110,0.22); color:#3dba6e; border-color:#3dba6e; font-weight:700; }
 .ev-att.no  { background:rgba(232,64,64,0.22);  color:#ff6666; border-color:#ff6666; font-weight:700; }
+/* F69: por confirmar. Y si eres tú, la pregunta encima de tus botones. */
+.ev-att.pend { background:rgba(232,200,64,0.2); color:#e8c840; border-color:#e8c840; font-weight:700; }
+[data-mode="light"] .ev-att.pend { color:#8a6d00; border-color:#c9a400; }
+.ev-att-ask { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:10px; }
+.ev-att-q { font-family:var(--font-data); font-size:0.74rem; font-weight:700; color:#e8c840; letter-spacing:0.02em; }
+[data-mode="light"] .ev-att-q { color:#8a6d00; }
 /* .ev-att-btns ya no se usa: los botones viven dentro de .ev-att-row.
    Se deja la regla por si queda algun sitio que la pinte. */
 .ev-att-btns { display:flex; gap:8px; margin-top:8px; }
@@ -20321,6 +20414,7 @@ document.addEventListener('DOMContentLoaded', function() {
     <span style="margin-left:auto;font-family:var(--font-data);font-size:0.62rem;color:var(--muted);">
       <span style="color:#3dba6e;font-weight:700;">●</span> puede
       <span style="color:#e84040;font-weight:700;margin-left:6px;">●</span> no puede
+      <span style="color:#e8c840;font-weight:700;margin-left:6px;">●</span> por confirmar
       <span style="color:var(--dim);font-weight:700;margin-left:6px;">●</span> sin responder
     </span>
   </div>
@@ -21468,27 +21562,26 @@ function _calRenderPanelBody(dateStr) {
 
       // Asistencia por evento (prioridad: respuesta al evento > previsión del día)
       const evR = _calEvRsvp[ev.id] || {};
-      const confirmedNo = CAL_MEMBERS.filter(m => evR[m.key]==='no').length;
-      const prevNo      = CAL_MEMBERS.filter(m => !evR[m.key] && (dayAvail[m.key]||'none')==='no').length;
+      // F69: «no puedo» el día ya cuenta como no viene: un solo número.
+      const noVienen = CAL_MEMBERS.filter(m => _calEvRespuesta(ev, m.key) === 'no').length;
       let conflictHtml = '';
-      if ((ev.type==='ensayo' || ev.type==='concierto' || ev.type==='birra') && (confirmedNo+prevNo) > 0) {
-        const parts = [];
-        if (confirmedNo) parts.push(`${confirmedNo} no viene${confirmedNo>1?'n':''}`);
-        if (prevNo)      parts.push(`${prevNo} en principio no puede${prevNo>1?'n':''}`);
-        conflictHtml = `<div class="cal-conflict-warn" style="margin-top:8px;font-size:0.7rem;">⚠️ ${parts.join(' · ')}</div>`;
+      if ((ev.type==='ensayo' || ev.type==='concierto' || ev.type==='birra') && noVienen > 0) {
+        conflictHtml = `<div class="cal-conflict-warn" style="margin-top:8px;font-size:0.7rem;">⚠️ ${noVienen} no viene${noVienen>1?'n':''}</div>`;
       }
 
       // Fila de estados + mis botones Voy / No voy
       const attRow = CAL_MEMBERS.map(m => {
-        const r = evR[m.key];
-        // Solo respuestas REALES al evento (sin previsiones: la previsión del
-        // día se comunica en palabras en el aviso ⚠️, no con códigos visuales)
+        // F69: si no ha respondido, lo que puso para el día (ver _calEvRespuesta)
+        const r = _calEvRespuesta(ev, m.key);
         let cls='none', mark='—', tip=m.name+': sin responder';
-        if (r==='yes')     { cls='yes'; mark='✓'; tip=m.name+' viene'; }
-        else if (r==='no') { cls='no';  mark='✗'; tip=m.name+' no viene'; }
-        return `<span class="ev-att ${cls}" title="${tip}">${m.initials||m.key} ${mark}</span>`;
+        if (r==='yes')       { cls='yes';  mark='✓'; tip=m.name+' viene'; }
+        else if (r==='no')   { cls='no';   mark='✗'; tip=evR[m.key] ? m.name+' no viene' : m.name+' no puede ese día'; }
+        else if (r==='pend') { cls='pend'; mark='?'; tip=m.name+' puede ese día; falta confirmar la hora'; }   // F71: con su signo, como las demás
+        return `<span class="ev-att ${cls}" title="${tip}">${m.initials||m.key}${mark ? ' ' + mark : ''}</span>`;
       }).join('');
-      const myR = evR[myKey] || 'none';
+      const myR = _calEvRespuesta(ev, myKey) || 'none';   // F69: «no puedo» = No voy marcado
+      // F69: si te toca confirmar, la pregunta encima de tus botones.
+      const _pregunta = myR === 'pend' ? (ev.time ? '¿Te va bien a las ' + ev.time.slice(0,5) + '?' : '¿Te va bien?') : '';
       // Invitados (solo si hay): fila propia ANTES de la banda
       const _guests = _calEvGuests[ev.id] || [];
       const guestHtml = _guests.length ? `
@@ -21506,6 +21599,10 @@ function _calRenderPanelBody(dateStr) {
           }).join('')}
         </div>` : '';
 
+      const _acts = `<span class="ev-att-acts">
+          <button class="ev-att-btn yes ${myR==='yes'?'active':''}" onclick="calEvRespond('${ev.id}','yes','${dateStr}')">✓ Voy</button>
+          <button class="ev-att-btn no ${myR==='no'?'active':''}"  onclick="calEvRespond('${ev.id}','no','${dateStr}')">✗ No voy</button>
+          </span>`;
       // Las pastillas y los dos botones comparten fila: quien viene y si
       // vengo yo son la misma pregunta. Los botones se van a la derecha
       // con margin-left:auto, y si la banda crece y no caben, la fila
@@ -21514,11 +21611,9 @@ function _calRenderPanelBody(dateStr) {
         ${guestHtml}
         <div class="ev-block ev-block-att">
         <div class="ev-att-row">${attRow}
-          <span class="ev-att-acts">
-          <button class="ev-att-btn yes ${myR==='yes'?'active':''}" onclick="calEvRespond('${ev.id}','yes','${dateStr}')">✓ Voy</button>
-          <button class="ev-att-btn no ${myR==='no'?'active':''}"  onclick="calEvRespond('${ev.id}','no','${dateStr}')">✗ No voy</button>
-          </span>
+          ${_pregunta ? '' : _acts}
         </div>
+        ${_pregunta ? `<div class="ev-att-ask"><span class="ev-att-q">${_pregunta}</span>${_acts}</div>` : ''}
         </div>`;
 
       // ── Que tocamos / Que vamos a tocar ──────────────────
@@ -21527,9 +21622,8 @@ function _calRenderPanelBody(dateStr) {
       // tocada — loadSongPlays() las descarta para que el contador de la
       // biblioteca no vaya por delante. No hace falta marcar nada: la
       // fila se convierte en tocada sola cuando llega el dia.
-      const _hoyStr = _dateStr(new Date());
       const _marcable = (ev.type === 'ensayo' || ev.type === 'concierto' || ev.type === 'otro');
-      const _futuro   = ev.date > _hoyStr;
+      const _futuro   = !_evEmpezado(ev);   // F68: hasta su hora, plan
       let playsHtml = '';
       if (_marcable) {
         const _plays = _calPlays[ev.id] || [];
@@ -21640,14 +21734,12 @@ function _calRenderPanelBody(dateStr) {
   // El panel SE ADAPTA: si el día tiene eventos, la acción es responder a
   // los eventos (botones en cada tarjeta), no la disponibilidad genérica.
   const _dayHasEvents = _calEvents.some(e => e.date === dateStr);
+  // F69: con eventos, todo está en las tarjetas (las pastillas y tu
+  // pregunta): fuera «Mi disponibilidad» y «Disponibilidad del grupo».
+  if (_dayHasEvents) return;
   const mySection = document.createElement('div');
   mySection.className = 'cal-my-avail';
-  if (_dayHasEvents) {
-    mySection.innerHTML = `
-      <div class="cal-my-avail-title">🙋 Mi disponibilidad</div>
-      <div class="cal-avail-hint" style="font-size:0.72rem;color:var(--muted);padding:4px 2px;">⬆ Responde a los eventos del día</div>`;
-  } else {
-    mySection.innerHTML = `
+  mySection.innerHTML = `
       <div class="cal-my-avail-title">🙋 Mi disponibilidad</div>
       <div class="cal-avail-btns">
         <button class="cal-avail-btn yes-btn ${myStatus==='yes'?'active':''}"
@@ -21655,7 +21747,6 @@ function _calRenderPanelBody(dateStr) {
         <button class="cal-avail-btn no-btn ${myStatus==='no'?'active':''}"
           onclick="calSetAvail('${dateStr}','${myKey}','no')">✗ No puedo</button>
       </div>`;
-  }
   body.appendChild(mySection);
 
   // ── Band availability ──
@@ -21790,13 +21881,27 @@ function _calMemberDayStatus(dateStr, key) {
   const rs = dayEvs.map(e => (_calEvRsvp[e.id] || {})[key]).filter(Boolean);
   if (rs.includes('yes')) return { st:'yes',  label:'✓ Va a un evento',     tip:'✓ va a un evento' };
   if (rs.includes('no'))  return { st:'no',   label:'✗ No va (de momento)', tip:'✗ no va (de momento)' };
-  // Día CON eventos y sin respuesta a ninguno → no sale nada (la previsión
-  // del día solo se comunica en palabras, en el ⚠️ de cada evento)
-  if (dayEvs.length) return { st:'none', label:'— Sin responder', tip:'sin responder' };
   const day = (_calAvail[dateStr] || {})[key];
+  // F69: día CON eventos y sin respuesta a ninguno: lo que puso para el día
+  // (antes desaparecía). «No puedo» = no va; «puedo» = por confirmar.
+  if (dayEvs.length) {
+    if (day === 'no')  return { st:'no',   label:'✗ No puede',     tip:'✗ no puede (no va)' };
+    if (day === 'yes') return { st:'pend', label:'● Por confirmar', tip:'puede ese día; falta confirmar la hora' };
+    return { st:'none', label:'— Sin responder', tip:'sin responder' };
+  }
   if (day === 'yes') return { st:'yes',  label:'✓ Puede',    tip:'✓ puede' };
   if (day === 'no')  return { st:'no',   label:'✗ No puede', tip:'✗ no puede' };
   return { st:'none', label:'— Sin responder', tip:'sin responder' };
+}
+
+// F69: la respuesta de alguien a UN evento: 'yes' | 'no' | 'pend' | null.
+// Si no ha respondido, cuenta lo que puso para el día: «no puedo» = no va
+// (ninguna hora lo arregla); «puedo» = por confirmar (falta la hora).
+function _calEvRespuesta(ev, key) {
+  const r = (_calEvRsvp[ev.id] || {})[key];
+  if (r) return r;
+  const d = (_calAvail[ev.date] || {})[key];
+  return d === 'no' ? 'no' : d === 'yes' ? 'pend' : null;
 }
 
 function _calBuildAvailZone(dateStr) {
@@ -21851,7 +21956,7 @@ function _calRenderCell(dateStr) {
 
   // Actualizar semáforo de ensayo en tiempo real
   cell.classList.remove('rehearsal-possible', 'rehearsal-likely', 'rehearsal-full');
-  const todayStr  = new Date().toISOString().slice(0,10);
+  const todayStr  = _dateStr(new Date());   // F68: antes en UTC (toISOString)
   const isPast    = dateStr < todayStr;
   const hasEvent  = _calEvents.some(e => e.date === dateStr);
   const isOther   = cell.classList.contains('other-month');
@@ -22212,6 +22317,18 @@ async function calSlAddMissing() {
 // ── Helper ───────────────────────────────────────────────
 function _dateStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+// F68: ¿ha empezado ya este evento? Lo que dice si sus canciones son un PLAN
+// o ya cuentan como TOCADAS. Antes de hoy, sí; después, no; hoy, desde su
+// hora (antes contaba desde las 00:00: un ensayo a las 19:00 ya salía
+// tocado por la mañana). Sin hora, como antes: desde que empieza el día.
+function _evEmpezado(ev, ahora) {
+  if (!ev || !ev.date) return false;
+  const d = ahora || new Date(), hoy = _dateStr(d);
+  if (ev.date !== hoy) return ev.date < hoy;
+  if (!ev.time) return true;
+  const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  return String(ev.time).slice(0, 5) <= hm;
 }
 </script>
 
