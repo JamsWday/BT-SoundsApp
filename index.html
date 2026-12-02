@@ -7430,7 +7430,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261201.4";
+const APP_VERSION = "20261201.5";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -19771,6 +19771,12 @@ document.addEventListener('DOMContentLoaded', function() {
 .ev-att.pend { background:rgba(232,200,64,0.2); color:#e8c840; border-color:#e8c840; font-weight:700; }
 [data-mode="light"] .ev-att.pend { color:#8a6d00; border-color:#c9a400; }
 .ev-att-ask { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:10px; }
+/* F72: pasada la hora, ¿quién vino? Las pastillas se tocan: más grandes. */
+.ev-att-tit { font-family:var(--font-data); font-size:0.62rem; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:var(--muted); margin-bottom:8px; }
+.ev-att-tit span { font-weight:400; letter-spacing:0.04em; text-transform:none; opacity:0.8; margin-left:6px; }
+.ev-vino .ev-att-row { margin-top:0; }
+.ev-vino .ev-att { cursor:pointer; font-size:0.72rem; padding:6px 11px; border-radius:16px;
+  user-select:none; -webkit-user-select:none; touch-action:manipulation; }
 .ev-att-q { font-family:var(--font-data); font-size:0.74rem; font-weight:700; color:#e8c840; letter-spacing:0.02em; }
 [data-mode="light"] .ev-att-q { color:#8a6d00; }
 /* .ev-att-btns ya no se usa: los botones viven dentro de .ev-att-row.
@@ -21564,9 +21570,12 @@ function _calRenderPanelBody(dateStr) {
       const evR = _calEvRsvp[ev.id] || {};
       // F69: «no puedo» el día ya cuenta como no viene: un solo número.
       const noVienen = CAL_MEMBERS.filter(m => _calEvRespuesta(ev, m.key) === 'no').length;
+      // F72: llegada la hora, ya no es quién viene sino quién vino.
+      const _vino = _evEmpezado(ev);
       let conflictHtml = '';
       if ((ev.type==='ensayo' || ev.type==='concierto' || ev.type==='birra') && noVienen > 0) {
-        conflictHtml = `<div class="cal-conflict-warn" style="margin-top:8px;font-size:0.7rem;">⚠️ ${noVienen} no viene${noVienen>1?'n':''}</div>`;
+        const _txt = _vino ? (noVienen > 1 ? 'no vinieron' : 'no vino') : (noVienen > 1 ? 'no vienen' : 'no viene');
+        conflictHtml = `<div class="cal-conflict-warn" style="margin-top:8px;font-size:0.7rem;">⚠️ ${noVienen} ${_txt}</div>`;
       }
 
       // Fila de estados + mis botones Voy / No voy
@@ -21577,11 +21586,14 @@ function _calRenderPanelBody(dateStr) {
         if (r==='yes')       { cls='yes';  mark='✓'; tip=m.name+' viene'; }
         else if (r==='no')   { cls='no';   mark='✗'; tip=evR[m.key] ? m.name+' no viene' : m.name+' no puede ese día'; }
         else if (r==='pend') { cls='pend'; mark='?'; tip=m.name+' puede ese día; falta confirmar la hora'; }   // F71: con su signo, como las demás
-        return `<span class="ev-att ${cls}" title="${tip}">${m.initials||m.key}${mark ? ' ' + mark : ''}</span>`;
+        // F72: pasada la hora, cualquiera de la banda la toca para marcar si vino
+        const _toque = _vino ? ` role="button" tabindex="0" onclick="calEvMarcar('${ev.id}','${m.key}','${dateStr}')"` : '';
+        if (_vino) tip = m.name + (r==='yes' ? ': vino' : r==='no' ? ': no vino' : ': sin marcar') + ' · toca para cambiar';
+        return `<span class="ev-att ${cls}" title="${tip}"${_toque}>${m.initials||m.key}${mark ? ' ' + mark : ''}</span>`;
       }).join('');
       const myR = _calEvRespuesta(ev, myKey) || 'none';   // F69: «no puedo» = No voy marcado
       // F69: si te toca confirmar, la pregunta encima de tus botones.
-      const _pregunta = myR === 'pend' ? (ev.time ? '¿Te va bien a las ' + ev.time.slice(0,5) + '?' : '¿Te va bien?') : '';
+      const _pregunta = (myR === 'pend' && !_vino) ? (ev.time ? '¿Te va bien a las ' + ev.time.slice(0,5) + '?' : '¿Te va bien?') : '';
       // Invitados (solo si hay): fila propia ANTES de la banda
       const _guests = _calEvGuests[ev.id] || [];
       const guestHtml = _guests.length ? `
@@ -21609,9 +21621,10 @@ function _calRenderPanelBody(dateStr) {
       // envuelve sola (flex-wrap) en vez de desbordarse.
       const attHtml = `
         ${guestHtml}
-        <div class="ev-block ev-block-att">
+        <div class="ev-block ev-block-att${_vino ? ' ev-vino' : ''}">
+        ${_vino ? '<div class="ev-att-tit">¿Quién vino?<span>toca para marcar</span></div>' : ''}
         <div class="ev-att-row">${attRow}
-          ${_pregunta ? '' : _acts}
+          ${(_pregunta || _vino) ? '' : _acts}
         </div>
         ${_pregunta ? `<div class="ev-att-ask"><span class="ev-att-q">${_pregunta}</span>${_acts}</div>` : ''}
         </div>`;
@@ -21832,6 +21845,30 @@ async function calEvRespond(eventId, status, dateStr) {
   if (error) { alert('Error al guardar tu respuesta.'); return; }
   _calRenderPanelBody(dateStr);   // re-pintar el panel del día
   _calRenderCell(dateStr);        // …y la celda del mes (derivación "va a un evento")
+}
+
+// F72: ¿quién vino? Pasada la hora del evento, cualquiera de la banda marca
+// a cualquiera: ✓ → ✗ → ✓ (lo que sea que no es ✓, pasa a ✓). Lo marcado
+// sustituye a lo que dijo (misma fila de cal_event_rsvp).
+async function calEvMarcar(eventId, key, dateStr) {
+  if (!_currentUser) return;
+  const ev = _calEvents.find(e => String(e.id) === String(eventId));
+  if (!ev || !_evEmpezado(ev)) return;
+  const m = CAL_MEMBERS.find(x => x.key === key);
+  if (!m) return;
+  const status = _calEvRespuesta(ev, key) === 'yes' ? 'no' : 'yes';
+  const { error } = await _sb.from('cal_event_rsvp').upsert({
+    event_id: eventId,
+    member_key: key,
+    member_name: m.name,
+    status,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'event_id,member_key' });
+  if (error) { alert('No se pudo marcar.'); return; }
+  if (!_calEvRsvp[eventId]) _calEvRsvp[eventId] = {};
+  _calEvRsvp[eventId][key] = status;
+  _calRenderPanelBody(dateStr);
+  _calRenderCell(dateStr);
 }
 
 async function calSetAvail(dateStr, memberKey, status) {
