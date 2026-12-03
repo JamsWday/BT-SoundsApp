@@ -7430,7 +7430,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261201.5";
+const APP_VERSION = "20261202.1";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -19289,6 +19289,10 @@ document.addEventListener('DOMContentLoaded', function() {
 /* F69: por confirmar (puede ese día; falta confirmar la hora del evento) */
 .cal-avail-dot.pend { background: rgba(232,200,64,0.32); color: #e8c840; border-color: #e8c840; }
 [data-mode="light"] .cal-avail-dot.pend { color: #8a6d00; border-color: #c9a400; }
+/* F73: sin responder (días con evento): letra y borde de puntos del color del texto */
+.cal-avail-dot.none { background: transparent; color: var(--text); border: 1.5px dashed var(--text); }
+.cal-ley-sin { display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+  border: 1.5px dashed var(--text); vertical-align: -1px; margin-left: 6px; box-sizing: border-box; }
 
 /* Size classes for 1-4 visible avatars */
 .cal-avail-zone[data-count="1"] .cal-avail-dot { width:20px; height:20px; font-size:0.65rem; }
@@ -20421,7 +20425,7 @@ document.addEventListener('DOMContentLoaded', function() {
       <span style="color:#3dba6e;font-weight:700;">●</span> puede
       <span style="color:#e84040;font-weight:700;margin-left:6px;">●</span> no puede
       <span style="color:#e8c840;font-weight:700;margin-left:6px;">●</span> por confirmar
-      <span style="color:var(--dim);font-weight:700;margin-left:6px;">●</span> sin responder
+      <span class="cal-ley-sin"></span> sin responder
     </span>
   </div>
   <div class="cal-body">
@@ -21945,10 +21949,12 @@ function _calBuildAvailZone(dateStr) {
   const myKey   = _calMyKey();
   const _hasEvents = _calEvents.some(e => e.date === dateStr);
 
-  // Estado según la MATRIZ (fuente única): visibles = con algún estado
+  // Estado según la MATRIZ (fuente única): visibles = con algún estado.
+  // F73: día CON evento, los cuatro, siempre en su sitio (también quien no
+  // ha respondido: borde de puntos, «te falta contestar»).
   const visible = CAL_MEMBERS
     .map(m => ({ m, s: _calMemberDayStatus(dateStr, m.key) }))
-    .filter(x => x.s.st !== 'none');
+    .filter(x => _hasEvents || x.s.st !== 'none');
   const count   = visible.length;
 
   const zone = document.createElement('div');
