@@ -1181,6 +1181,10 @@ input, textarea, select, [contenteditable="true"] {
 .mhdr-row1, .mhdr-row2, .mhdr-row3 { display: contents; }
 
 @media (max-width: 600px) {
+  /* F75: en el móvil la pastilla es icono + inicial; con la letra en «1ª línea», «🎤1ª»
+     (la inicial se cambia por «1ª»: casi el mismo ancho, la barra no salta de línea) */
+  .inst-pill.letra-1a::after { content: '1ª'; }
+  #instFilterBar .inst-pill .pill-1a { display: none; }   /* en el móvil lo dice el «J·1ª» */
 
   .header {
     padding: 10px 12px 6px;
@@ -3545,6 +3549,28 @@ body.readonly .drum-add-btn  { display: none !important; }
 .cfg-panel { display: none; padding: 18px 20px; overflow-y: auto; flex: 1; min-height: 0; }
 .cfg-panel.active { display: block; }
 .cfg-desc { font-family: var(--font-body); font-size: 0.78rem; color: var(--muted); margin-bottom: 14px; line-height: 1.5; }
+/* F74 · guardar sin machacar: el panel de choques y el aviso de «juntado» */
+.choque-modal { max-width: 380px; }
+.choque-cuerpo { padding: 10px 20px 4px; overflow-y: auto; flex: 1; min-height: 0; }
+.choque-cuando { font-family: var(--font-data); font-size: 0.62rem; color: var(--muted); margin-bottom: 4px; }
+.choque-tit { font-family: var(--font-data); font-size: 0.62rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 12px 0 2px; }
+.choque-fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border-soft); font-family: var(--font-body); font-size: 0.82rem; color: var(--text); }
+.choque-ok { color: var(--green); font-weight: 700; }
+.choque-que { min-width: 0; }
+.choque-que b { font-weight: 600; }
+.choque-sub { font-size: 0.72rem; color: var(--muted); overflow-wrap: anywhere; }
+.choque-seg { display: flex; flex-shrink: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.choque-seg button { background: none; border: none; color: var(--muted); font-family: var(--font-data); font-size: 0.62rem; padding: 7px 8px; cursor: pointer; max-width: 92px; white-space: normal; line-height: 1.25; }
+.choque-seg button + button { border-left: 1px solid var(--border); }
+.choque-seg button.on { background: var(--accent); color: var(--bg); font-weight: 700; }
+.choque-botones { display: flex; flex-direction: column; gap: 8px; padding: 12px 20px 18px; flex-shrink: 0; }
+.choque-botones .btn { width: 100%; justify-content: center; }
+.choque-botones .choque-enlace { border-color: transparent; background: none; color: var(--muted); padding-top: 4px; padding-bottom: 4px; }
+.choque-aviso { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  z-index: 99999; width: max-content; max-width: min(92vw, 420px); background: var(--surface); border: 1px solid var(--green); color: var(--text);
+  border-radius: 10px; padding: 10px 14px; font-family: var(--font-body); font-size: 0.78rem; line-height: 1.45; box-shadow: 0 4px 20px rgba(0,0,0,0.4); }
+.choque-aviso b { color: var(--green); font-weight: 700; }
+.choque-aviso div { color: var(--muted); margin-top: 2px; }
 .dv-pill {
   font-family: var(--font-body);
   font-size: 0.82rem;
@@ -3784,6 +3810,20 @@ body:has(#estructuraOverlay.open) #songPlayerBar { display: none !important; }
 .voz-text::placeholder { color: var(--placeholder); font-style: italic; }
 
 body.readonly .voz-text { pointer-events: none; border-color: transparent; }
+
+/* F75 · la 🎤 en «1ª línea»: de cada línea de voz, solo su primer renglón */
+.voz-1a { display: none; }
+.row-wrap.letra-1a .voz-text { display: none; }
+.row-wrap.letra-1a .voz-1a {
+  display: block; flex: 1; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--text); font-family: var(--font-body); font-size: 1.02rem; line-height: 1.5;
+  padding: 4px 6px; opacity: 0.85;
+}
+body.eagle-mode .row-wrap.letra-1a .voz-1a { padding: 1px 4px; line-height: 1.25; }
+.inst-pill .pill-1a { display: none; }
+.inst-pill.letra-1a .pill-1a { display: inline; margin-left: 5px; padding: 0 5px; border-radius: 6px; background: rgba(0,0,0,0.25); font-weight: 700; }
+.dv-pill.letra-1a { border-style: dashed; }
 
 /* ── INSTRUMENT FILTER PILLS ── */
 .inst-filter-bar {
@@ -5504,7 +5544,8 @@ function bandRenderPills() {
       b.dataset.inst = i.key;
       b.dataset.short = i.icon + i.short;
       b.setAttribute('onclick', "toggleInstFilter('" + i.key + "')");
-      b.innerHTML = '<span class="pill-label">' + i.icon + ' ' + i.label + '</span>';
+      b.innerHTML = '<span class="pill-label">' + i.icon + ' ' + i.label + '</span>'
+        + (instEsLetra(i.key) ? '<span class="pill-1a">1ª</span>' : '');   // F75
       bar.insertBefore(b, themeBtn);
     });
   }
@@ -6001,6 +6042,7 @@ function bandRebuildPills() {
     document.querySelectorAll('.inst-pill').forEach(pill => {
       pill.classList.toggle('active', _activeInst.has(pill.dataset.inst));
     });
+    _pillsLetraSync();   // F75
   }
 }
 
@@ -6931,6 +6973,7 @@ async function openSong(id, playMode = true) {
   // visible al ocultar todas las pantallas (lo hace Router._apply('song')).
   Router.go('song');
   loadSong(data.data);
+  _nubeBasePoner(data.updated_at, songData);   // F74: cómo estaba en la nube al abrirla
   applyDefaultView();   // arrancar en la vista por defecto del usuario
   // Modo de entrada: por defecto se abre en Tocar (reproducir el cifrado).
   // El botón ✏️ Editar de la biblioteca llama con playMode=false.
@@ -6963,6 +7006,7 @@ function newSong() {
   resetHistory();
   saveUndo();
   render();
+  _nubeBasePoner(null, null);   // F74: aún no está en la nube
   _fotoTomar();   // F55: la plantilla sin tocar no pide guardar
   // Router: canción nueva se abre como 'song' (apila la pantalla actual)
   Router.go('song');
@@ -7258,45 +7302,463 @@ function setCloudStatus(state, text) {
 }
 
 async function saveSongCloud() {
-  if (!_currentUser) { alert("Debes iniciar sesión."); return; }
+  if (!_currentUser) { alert("Debes iniciar sesión."); return false; }
   setCloudStatus("saving", "☁ Guardando...");
 
-  // created_by NO va aqui: este payload sirve tambien para el update, y
+  // created_by NO va aqui: estas columnas sirven tambien para el update, y
   // ponerlo convertiria al que guarda en «creador» cada vez. Ese era el
   // fallo: la columna se llamaba created_by y guardaba al ultimo editor.
-  const fotoEnviada = _fotoDe(songData);   // F55
-  const payload = {
-    titulo: songData.title || "(Sin título)",
-    artista: songData.artist || "",
-    data: songData,
-    updated_by: currentUserName(),
-    updated_at: new Date().toISOString()
+  // F74: se sacan de songData en cada intento (tras juntar pueden cambiar).
+  const columnas = () => {
+    const c = {
+      titulo: songData.title || "(Sin título)",
+      artista: songData.artist || "",
+      updated_by: currentUserName()
+    };
+    // Preserve parent link if this is a version/idea
+    if (_versionsParentId) {
+      c.parent_id    = _versionsParentId;
+      c.version_type = _versionsType || 'idea';
+    }
+    return c;
   };
-  // Preserve parent link if this is a version/idea
-  if (_versionsParentId) {
-    payload.parent_id    = _versionsParentId;
-    payload.version_type = _versionsType || 'idea';
-  }
 
-  let result;
   if (_currentSongId) {
-    result = await _sb.from("Canciones").update(payload).eq("id", _currentSongId).select().single();
-  } else {
-    payload.created_by = currentUserName();   // solo al nacer, nunca despues
-    result = await _sb.from("Canciones").insert(bandPayload(payload)).select().single();
+    // F74: sin machacar lo que otro haya guardado desde que la abriste
+    const r = await _guardarCancion(columnas);
+    if (r.cancelado) { setCloudStatus(""); return 'cancelado'; }
+    if (r.error) {
+      setCloudStatus("error", "⚠ Error al guardar: " + r.error);
+      console.error(r.error);
+      return false;
+    }
+    _fotoPoner(_fotoDe(r.enviado));   // F55: lo guardado es lo que se envió (tuyo o juntado)
+    setCloudStatus("saved", r.juntado ? "✓ Guardado y juntado" : "✓ Guardado");
+    setTimeout(() => setCloudStatus(""), 3000);
+    return true;
   }
 
+  const enviado = JSON.parse(JSON.stringify(songData));
+  const payload = Object.assign(columnas(), {
+    data: enviado,
+    created_by: currentUserName(),   // solo al nacer, nunca despues
+    updated_at: new Date().toISOString()
+  });
+  const result = await _sb.from("Canciones").insert(bandPayload(payload)).select().single();
   if (result.error) {
     setCloudStatus("error", "⚠ Error al guardar" + result.error);
     console.error(result.error);
-    return;
+    return false;
   }
 
   _currentSongId = result.data.id;
-  _fotoPoner(fotoEnviada);   // F55: lo guardado es lo que se envió
+  _nubeBasePoner(result.data.updated_at || payload.updated_at, enviado);   // F74
+  _fotoPoner(_fotoDe(enviado));   // F55: lo guardado es lo que se envió
   setCloudStatus("saved", "✓ Guardado");
   setTimeout(() => setCloudStatus(""), 3000);
+  return true;
 }
+
+// ═══════════════════════════════════════════════
+// F74 · GUARDAR SIN MACHACAR (07/12/2026)
+// Cada móvil trabaja con su copia de la canción, y antes al guardar se
+// mandaba entera: ganaba el último y lo que otro hubiera guardado mientras
+// tanto se perdía (el audio y la sincronía de Sergito, el 07/12). Ahora se
+// guarda solo si la canción sigue como cuando la abriste (su updated_at).
+// Si no, se juntan los cambios comparando tres cosas: cómo estaba al
+// abrirla (la base), cómo la has dejado tú y cómo la dejó el otro. Lo que
+// solo cambió uno se queda; lo que cambiasteis los dos, se elige.
+//   · Dato a dato (TON, BPM, compás, título, notas…): uno u otro.
+//   · El audio de la canción y su sincronía van en bloque.
+//   · Las secciones, una a una (por su id), y dentro, campo a campo
+//     (nombre, letra, audio) y LÍNEA A LÍNEA (cada fila tiene su id).
+// ═══════════════════════════════════════════════
+let _nubeBase = null;   // { at: updated_at en la nube, data: copia de cómo estaba }
+function _nubeBasePoner(at, d) {
+  _nubeBase = d ? { at: at === undefined ? null : at, data: JSON.parse(JSON.stringify(d)) } : null;
+}
+
+// Comparar sin que importe el orden de las claves (la base de datos las
+// devuelve en el suyo) y tomando «nada» (null) igual que «no está».
+function _canon(v) {
+  if (v === null || v === undefined) return undefined;
+  if (Array.isArray(v)) return v.map(x => { const c = _canon(x); return c === undefined ? null : c; });
+  if (typeof v === 'object') {
+    const o = {};
+    Object.keys(v).sort().forEach(k => { const c = _canon(v[k]); if (c !== undefined) o[k] = c; });
+    return o;
+  }
+  return v;
+}
+function _igual(a, b) { return JSON.stringify(_canon(a)) === JSON.stringify(_canon(b)); }
+const _jCopia = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+
+const _J_DATO = { title: 'Título', artist: 'Artista', key: 'TON', bpm: 'BPM', timeSignature: 'Compás', notes: 'Notas' };
+const _J_CAMPO = { name: 'nombre', lyric: 'letra', audio: 'audio' };
+function _jCorto(t) { t = String(t); return t.length > 42 ? t.slice(0, 40) + '…' : t; }
+function _jPrev(v) {
+  if (v === null || v === undefined || v === '') return '—';
+  if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return _jCorto(v);
+  if (v.name) return _jCorto(v.name);
+  return '…';
+}
+function _jPrevAudio(x) {
+  if (!x || (!x.audio && !x.sectionTimestamps)) return 'sin audio';
+  const n = x.sectionTimestamps ? Object.keys(x.sectionTimestamps).length : 0;
+  return _jCorto(((x.audio && x.audio.name) || (x.audio ? 'audio' : 'sin audio')) + (n ? ` · ${n} marcas` : ''));
+}
+function _jParte(r) {
+  const i = r && (BAND.instruments || []).find(x => x.key === r.instrument);
+  if (!i) return (r && r.instrument) || 'línea';
+  // F76: instrumento y quien lo toca («Guitarra 1 · Marco»), como en la lista de Partes
+  const parte = _parteNombre(i);
+  return (i.label && parte && parte !== i.label) ? parte + ' · ' + i.label : (parte || i.label || i.key);
+}
+function _jPrevFila(r) {
+  if (!r) return 'quitada';
+  let t = '';
+  if (Array.isArray(r.bars) && r.bars.length) {
+    t = r.bars.map(b => Array.isArray(b) ? b.filter(Boolean).join(' ') : String(b || '')).join(' · ');
+  }
+  if (!t && r.vozText) t = r.vozText;
+  if (r.comment) t = (t ? t + ' · ' : '') + '«' + r.comment + '»';
+  if (r.repeats) t += ' ×' + r.repeats;
+  return _jCorto(t || 'vacía');
+}
+
+// Juntar: base, lo mío y lo suyo. elige[clave] = 'suyo' para quedarse con
+// lo del otro en un choque (por defecto, lo mío). Devuelve la canción
+// juntada, los choques (clave, qué, cómo lo tienes tú, cómo lo tiene él) y
+// lo que se ha juntado solo de cada uno (mios / suyos).
+function _juntar(base, mio, suyo, elige) {
+  base = base || {}; mio = mio || {}; suyo = suyo || {}; elige = elige || {};
+  const choques = [], mios = [], suyos = [];
+  const apunta = (lista, t) => { if (t && !lista.includes(t)) lista.push(t); };
+  // Lo mismo en las tres o cambiado por uno solo → sin preguntar
+  function tres(b, m, s, clave, que, prev, area) {
+    if (_igual(m, s)) return _jCopia(m === undefined ? s : m);
+    if (_igual(m, b)) { apunta(suyos, area || que); return _jCopia(s); }
+    if (_igual(s, b)) { apunta(mios, area || que); return _jCopia(m); }
+    choques.push({ clave, que, mio: prev(m), suyo: prev(s) });
+    return _jCopia(elige[clave] === 'suyo' ? s : m);
+  }
+  const poner = (o, k, v) => { if (v === undefined) delete o[k]; else o[k] = v; };
+
+  // Una lista con id (secciones, filas): qué se queda, cómo, y en qué orden
+  function lista(bL, mL, sL, ctx) {
+    bL = (bL || []).filter(x => x && x.id != null);
+    mL = (mL || []).filter(x => x && x.id != null);
+    sL = (sL || []).filter(x => x && x.id != null);
+    const B = new Map(bL.map(x => [x.id, x])), M = new Map(mL.map(x => [x.id, x])), S = new Map(sL.map(x => [x.id, x]));
+    const ids = [];
+    [mL, sL, bL].forEach(l => l.forEach(x => { if (!ids.includes(x.id)) ids.push(x.id); }));
+    const res = new Map();
+    ids.forEach(id => {
+      const b = B.get(id), m = M.get(id), s = S.get(id);
+      const nom = ctx.nombre(m || s || b);
+      if (!b) {                                   // nueva
+        if (m && s) { const v = tres(undefined, m, s, `${ctx.clave}:${id}`, ctx.que(m || s), ctx.prev, ctx.area(m || s)); if (v) res.set(id, v); }
+        else if (m) { apunta(mios, ctx.nueva(nom)); res.set(id, _jCopia(m)); }
+        else { apunta(suyos, ctx.nueva(nom)); res.set(id, _jCopia(s)); }
+      } else if (m && s) {
+        res.set(id, ctx.fundir(b, m, s));
+      } else if (!m && !s) {
+        // quitada por los dos
+      } else {
+        // Quitada por uno: si el otro no la tocó, fuera; si la cambió, se elige
+        const otro = m || s, quien = m ? 'suyo' : 'mio';   // quién la quitó
+        if (_igual(otro, b)) { apunta(quien === 'suyo' ? suyos : mios, ctx.quitada(nom)); }
+        else {
+          const clave = `${ctx.clave}:${id}:sigue`;
+          choques.push({ clave, que: ctx.que(otro) + (ctx.esSeccion ? ' (sección)' : ''),
+                         mio: m ? 'la cambiaste' : 'la quitaste', suyo: s ? 'la cambió' : 'la quitó' });
+          const conM = (elige[clave] || 'mio') === 'mio';
+          const queda = conM ? m : s;
+          if (queda) res.set(id, _jCopia(queda));
+        }
+      }
+    });
+    // Orden: el de los que están en las tres; si los dos lo cambiasteis, se elige
+    const comunes = ids.filter(id => B.has(id) && M.has(id) && S.has(id) && res.has(id));
+    const ord = l => l.map(x => x.id).filter(id => comunes.includes(id));
+    const oB = ord(bL), oM = ord(mL), oS = ord(sL);
+    let esq;
+    if (_igual(oM, oB)) { esq = oS; if (!_igual(oS, oB)) apunta(suyos, ctx.orden); }
+    else if (_igual(oS, oB) || _igual(oM, oS)) { esq = oM; if (!_igual(oM, oS)) apunta(mios, ctx.orden); }
+    else {
+      const clave = `${ctx.clave}:orden`;
+      choques.push({ clave, que: ctx.orden, mio: 'tu orden', suyo: 'su orden' });
+      esq = elige[clave] === 'suyo' ? oS : oM;
+    }
+    const sale = esq.slice();
+    // Las que no están en las tres, detrás de la que tenían delante
+    [mL, sL].forEach(l => l.forEach((x, i) => {
+      if (!res.has(x.id) || sale.includes(x.id)) return;
+      let j = i - 1;
+      while (j >= 0 && !sale.includes(l[j].id)) j--;
+      sale.splice(j >= 0 ? sale.indexOf(l[j].id) + 1 : 0, 0, x.id);
+    }));
+    return sale.map(id => res.get(id));
+  }
+
+  function fundirSeccion(b, m, s) {
+    const nom = (m && m.name) || (s && s.name) || (b && b.name) || 'Sección';
+    const out = { id: m.id };
+    const claves = [];
+    [m, s, b].forEach(o => Object.keys(o).forEach(k => { if (k !== 'id' && k !== 'rows' && !claves.includes(k)) claves.push(k); }));
+    claves.forEach(k => poner(out, k, tres(b[k], m[k], s[k], `sec:${m.id}:${k}`, `${nom} · ${_J_CAMPO[k] || k}`, _jPrev, nom)));
+    out.rows = lista(b.rows, m.rows, s.rows, {
+      clave: `fila:${m.id}`, esSeccion: false,
+      nombre: r => `${nom} · ${_jParte(r)}`,
+      que: r => `${nom} · ${_jParte(r)}`,
+      area: () => nom, prev: _jPrevFila,
+      nueva: () => nom, quitada: () => nom, orden: nom,
+      fundir: (fb, fm, fs) => tres(fb, fm, fs, `fila:${m.id}:${fm.id}`, `${nom} · ${_jParte(fm)}`, _jPrevFila, nom)
+    });
+    return out;
+  }
+
+  const out = {};
+  const fuera = ['sections', 'audio', 'sectionTimestamps', 'scrollSpeed'];
+  const claves = [];
+  [mio, suyo, base].forEach(o => Object.keys(o).forEach(k => { if (!fuera.includes(k) && !claves.includes(k)) claves.push(k); }));
+  claves.forEach(k => poner(out, k, tres(base[k], mio[k], suyo[k], `dato:${k}`, _J_DATO[k] || k, _jPrev)));
+  // El audio de la canción y su sincronía, en bloque
+  const bloque = o => ({ audio: o.audio, sectionTimestamps: o.sectionTimestamps });
+  const au = tres(bloque(base), bloque(mio), bloque(suyo), 'audio', 'Audio y sincronía', _jPrevAudio) || {};
+  poner(out, 'audio', au.audio === undefined ? undefined : au.audio);
+  poner(out, 'sectionTimestamps', au.sectionTimestamps);
+  // La velocidad del scroll es de cada móvil: no se pregunta
+  poner(out, 'scrollSpeed', _jCopia(mio.scrollSpeed !== undefined ? mio.scrollSpeed : suyo.scrollSpeed));
+  out.sections = lista(base.sections, mio.sections, suyo.sections, {
+    clave: 'sec', esSeccion: true,
+    nombre: x => (x && x.name) || 'Sección',
+    que: x => (x && x.name) || 'Sección',
+    area: x => (x && x.name) || 'Sección', prev: x => (x ? (x.name || 'Sección') : 'quitada'),
+    nueva: n => 'nueva: ' + n, quitada: n => 'quitada: ' + n, orden: 'Orden de las secciones',
+    fundir: fundirSeccion
+  });
+  return { data: out, choques, mios, suyos };
+}
+
+// Poner una canción en pantalla sin salir de ella (tras juntar o descartar)
+function _cancionPoner(d) {
+  songData = JSON.parse(JSON.stringify(d));
+  if (!Array.isArray(songData.sections)) songData.sections = [];
+  syncHeaderInputs();
+  render();
+  updateSongAudioPlayer();
+  saveUndo();
+}
+
+// Guardar la canción abierta sin machacar. columnas() da las otras columnas
+// (titulo, artista, updated_by…), sacadas de songData en cada vuelta.
+// Devuelve { ok, juntado } · { cancelado } · { error }.
+async function _guardarCancion(columnas) {
+  let aviso = null;
+  for (let vuelta = 0; vuelta < 4; vuelta++) {
+    const enviar = JSON.parse(JSON.stringify(songData));
+    const at = new Date().toISOString();
+    const payload = Object.assign({}, columnas ? columnas() : {}, { data: enviar, updated_at: at });
+    let q = _sb.from('Canciones').update(payload).eq('id', _currentSongId);
+    if (_nubeBase) q = _nubeBase.at == null ? q.is('updated_at', null) : q.eq('updated_at', _nubeBase.at);
+    const r = await q.select('id, updated_at');
+    if (r.error) return { error: r.error.message || r.error };
+    if (r.data && r.data.length) {
+      _nubeBasePoner(r.data[0].updated_at || at, enviar);
+      if (aviso) _avisoJuntado(aviso);
+      return { ok: true, juntado: !!aviso, enviado: enviar };
+    }
+    // No ha guardado: alguien la cambió (o la borró) desde que la abriste
+    const c = await _choque();
+    if (c.error || c.cancelado) return c;
+    if (c.hecho) {
+      if (c.aviso) _avisoJuntado(c.aviso);
+      return { ok: true, juntado: true, enviado: JSON.parse(JSON.stringify(songData)) };
+    }
+    aviso = c.aviso || aviso;   // c.guardar: songData ya es lo juntado; otra vuelta
+  }
+  return { error: 'la canción no para de cambiar; prueba en un momento' };
+}
+
+async function _choque() {
+  const { data: filas, error } = await _sb.from('Canciones').select('*').eq('id', _currentSongId);
+  if (error) return { error: error.message || error };
+  const suya = filas && filas[0];
+  if (!suya) return await _choqueBorrada();
+  // Si nadie la ha cambiado y aun así no se guardó, no es un choque: es un permiso
+  if (_nubeBase && suya.updated_at === _nubeBase.at) return { error: 'no se ha podido guardar (¿permiso?)' };
+  const base = _nubeBase ? _nubeBase.data : {};
+  const mia = JSON.parse(JSON.stringify(songData));
+  const quien = (suya.updated_by || '').trim() || 'Alguien';
+  const j = _juntar(base, mia, suya.data || {});
+  const aviso = { quien, mios: j.mios, suyos: j.suyos };
+  if (!j.choques.length) {
+    _nubeBasePoner(suya.updated_at, suya.data || {});
+    if (_igual(j.data, suya.data)) { _cancionPoner(suya.data || {}); return { hecho: true, aviso }; }   // lo tuyo ya estaba
+    _cancionPoner(j.data);
+    return { guardar: true, aviso };
+  }
+  const r = await _panelChoque(quien, suya, j, base, mia);
+  if (r.accion === 'cerrar') return { cancelado: true };   // la base no cambia: al guardar, vuelve a preguntar
+  if (r.accion === 'aparte') {
+    const a = await _choqueAparte(mia, suya);
+    if (a.error) { alert('⚠ No se ha guardado aparte: ' + a.error + '\n\nSigues con tus cambios.'); return { cancelado: true }; }
+    _nubeBasePoner(suya.updated_at, suya.data || {});
+    _cancionPoner(suya.data || {});
+    if (!_versionsParentId && typeof versionsLoadForSong === 'function') versionsLoadForSong(_currentSongId, suya.titulo);
+    return { hecho: true, aviso: { quien, texto: 'Lo tuyo está en «' + a.titulo + '» (en 💡 Versiones)' } };
+  }
+  _nubeBasePoner(suya.updated_at, suya.data || {});
+  if (r.accion === 'juntar') { _cancionPoner(_juntar(base, mia, suya.data || {}, r.elige).data); return { guardar: true, aviso }; }
+  if (r.accion === 'sustituir') return { guardar: true };
+  if (r.accion === 'descartar') { _cancionPoner(suya.data || {}); return { hecho: true, aviso: { quien, texto: 'Ahora tienes la de ' + quien } }; }
+  return { cancelado: true };
+}
+
+// Lo mío, como 💡 Idea aparte (hermana si ya estás en una versión). Los
+// audios que también usa la suya se copian: cada canción, dueña del suyo.
+async function _choqueAparte(mia, suya) {
+  const padre = _versionsParentId || _currentSongId;
+  const titulo = '💡 ' + (mia.title || 'Canción') + ' · lo de ' + (currentUserName() || 'mí');
+  const data = JSON.parse(JSON.stringify(mia));
+  data.title = titulo;
+  const rutasSuyas = new Set(_audiosDe(suya.data).map(o => o.audio.storagePath).filter(Boolean));
+  const nuevas = [];
+  try {
+    for (const o of _audiosDe(data)) {
+      if (o.audio.storagePath && rutasSuyas.has(o.audio.storagePath)) {
+        const { audio, ruta } = await _audioDuplicar(o.audio);
+        o.audio = audio; if (ruta) nuevas.push(ruta);
+      }
+    }
+    const payload = { titulo, artista: data.artist || '', data, created_by: currentUserName(), updated_by: currentUserName(),
+                      updated_at: new Date().toISOString(), parent_id: padre, version_type: 'idea' };
+    const { error } = await _sb.from('Canciones').insert(bandPayload(payload)).select().single();
+    if (error) throw new Error('no se pudo crear la idea');
+    return { ok: true, titulo };
+  } catch (e) {
+    if (nuevas.length) { try { await _sb.storage.from(AUDIO_BUCKET).remove(nuevas); } catch (_) {} }
+    return { error: (e && e.message) || String(e) };
+  }
+}
+
+// La han borrado mientras la tenías abierta
+function _choqueBorrada() {
+  return new Promise(fin => {
+    const o = _choqueCaja();
+    const titulo = (songData && songData.title) || 'esta canción';
+    o.querySelector('.cfg-modal').innerHTML = `
+      <div class="cfg-modal-hdr" style="padding-bottom:12px;"><span class="cfg-modal-title">🗑 La han borrado</span></div>
+      <div style="padding:16px 20px 4px;"><p class="cfg-desc">Alguien ha borrado <b style="color:var(--text)">«${esc(titulo)}»</b> mientras la tenías abierta. Tus cambios siguen aquí.</p></div>
+      <div class="choque-botones">
+        <button class="btn btn-primary" data-a="nueva">☁ Guardarla otra vez con lo mío</button>
+        <button class="btn choque-enlace" data-a="cerrar">Seguir sin guardar</button>
+      </div>`;
+    o._fin = async a => {
+      o.classList.remove('open');
+      if (a !== 'nueva') return fin({ cancelado: true });
+      const payload = { titulo: songData.title || '(Sin título)', artista: songData.artist || '', data: JSON.parse(JSON.stringify(songData)),
+                        created_by: currentUserName(), updated_by: currentUserName(), updated_at: new Date().toISOString() };
+      if (_versionsParentId) { payload.parent_id = _versionsParentId; payload.version_type = _versionsType || 'idea'; }
+      const r = await _sb.from('Canciones').insert(bandPayload(payload)).select().single();
+      if (r.error || !r.data) return fin({ error: (r.error && r.error.message) || 'no se pudo crear' });
+      _currentSongId = r.data.id;
+      _nubeBasePoner(r.data.updated_at || payload.updated_at, payload.data);
+      fin({ hecho: true });
+    };
+    o.classList.add('open');
+  });
+}
+
+function _choqueCaja() {
+  let o = document.getElementById('choqueOverlay');
+  if (!o) {
+    o = document.createElement('div');
+    o.id = 'choqueOverlay';
+    o.className = 'cfg-overlay';
+    o.style.zIndex = '10060';   // por encima del aviso de «sin guardar» (10050)
+    o.innerHTML = '<div class="cfg-modal choque-modal"></div>';
+    document.body.appendChild(o);
+    o.addEventListener('click', e => {
+      if (e.target === o) { o._fin && o._fin('cerrar'); return; }
+      const b = e.target.closest('[data-a]');
+      if (b) { o._fin && o._fin(b.dataset.a); return; }
+      const v = e.target.closest('.choque-seg button');
+      if (v) { v.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === v)); }
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && o.classList.contains('open')) o._fin && o._fin('cerrar'); }, true);
+  }
+  return o;
+}
+
+function _haceRato(at) {
+  const t = Date.parse(at);
+  if (!t) return '';
+  const min = Math.round((Date.now() - t) / 60000);
+  return min < 1 ? 'hace un momento' : min < 60 ? `hace ${min} min` : 'a las ' + new Date(t).toTimeString().slice(0, 5);
+}
+
+// El panel: lo que se junta solo, lo que choca (con Lo mío / Lo de X) y qué hacer
+function _panelChoque(quien, suya, j, base, mia) {
+  return new Promise(fin => {
+    const o = _choqueCaja();
+    const de = 'Lo de ' + quien;
+    const solos = j.mios.map(t => `<div class="choque-fila"><span><span class="choque-ok">✓</span> Tú: ${esc(t)}</span></div>`).join('') +
+                  j.suyos.map(t => `<div class="choque-fila"><span><span class="choque-ok">✓</span> ${esc(quien)}: ${esc(t)}</span></div>`).join('');
+    const chocan = j.choques.map(c => `
+      <div class="choque-fila choque-elige" data-clave="${esc(c.clave)}">
+        <div class="choque-que"><b>${esc(c.que)}</b>
+          <div class="choque-sub">Tú: ${esc(c.mio)}</div><div class="choque-sub">${esc(quien)}: ${esc(c.suyo)}</div></div>
+        <div class="choque-seg"><button class="on" data-v="mio">Lo mío</button><button data-v="suyo">${esc(de)}</button></div>
+      </div>`).join('');
+    o.querySelector('.cfg-modal').innerHTML = `
+      <div class="cfg-modal-hdr" style="padding-bottom:12px;">
+        <span class="cfg-modal-title">🤝 ${esc(quien)} ha guardado mientras la tenías abierta</span>
+        <button class="cfg-close" data-a="cerrar" title="Seguir sin guardar">✕</button>
+      </div>
+      <div class="choque-cuerpo">
+        <div class="choque-cuando">${esc(_haceRato(suya.updated_at))}</div>
+        ${solos ? `<div class="choque-tit">Se juntan solos</div>${solos}` : ''}
+        <div class="choque-tit">Chocan: habéis tocado lo mismo</div>${chocan}
+      </div>
+      <div class="choque-botones">
+        <button class="btn btn-primary" data-a="juntar">🤝 Juntar</button>
+        <button class="btn" data-a="aparte">💡 Guardar lo mío como versión aparte</button>
+        <button class="btn choque-enlace" data-a="sustituir">Sustituir todo con lo mío</button>
+        <button class="btn choque-enlace" data-a="descartar">Descartar lo mío y ver lo suyo</button>
+      </div>`;
+    o._fin = a => {
+      const elige = {};
+      o.querySelectorAll('.choque-elige').forEach(f => {
+        const on = f.querySelector('.choque-seg button.on');
+        elige[f.dataset.clave] = on ? on.dataset.v : 'mio';
+      });
+      o.classList.remove('open');
+      o._fin = null;
+      fin({ accion: a, elige });
+    };
+    o.classList.add('open');
+  });
+}
+
+// El aviso pequeño de abajo: «Guardado y juntado con lo de Marco»
+function _avisoJuntado(a) {
+  if (!a) return;
+  document.querySelectorAll('.choque-aviso').forEach(x => x.remove());
+  const t = document.createElement('div');
+  t.className = 'choque-aviso';
+  const partes = [];
+  if (a.suyos && a.suyos.length) partes.push(esc(a.quien) + ': ' + a.suyos.map(esc).join(', '));
+  if (a.mios && a.mios.length) partes.push('Tú: ' + a.mios.map(esc).join(', '));
+  t.innerHTML = `<b>🤝 ${a.texto ? esc(a.texto) : 'Guardado y juntado con lo de ' + esc(a.quien)}</b>` +
+                (!a.texto && partes.length ? `<div>${partes.join(' · ')}</div>` : '');
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 6000);
+  t.addEventListener('click', () => t.remove());
+}
+// ── fin F74
+
 
 // ═══════════════════════════════════════════════
 // F55 · CAMBIOS SIN GUARDAR
@@ -7369,9 +7831,10 @@ function _avisoSinGuardar(seguir) {
   o.querySelector('#sinGuardarSi').onclick = async () => {
     const b = o.querySelector('#sinGuardarSi');
     b.disabled = true; b.textContent = '☁ Guardando…';
-    await saveSongCloud();
+    const r = await saveSongCloud();
     b.disabled = false; b.textContent = '☁ Guardar y salir';
     o._cerrar();
+    if (r === 'cancelado') return;   // F74: en el choque elegiste seguir sin guardar
     if (_hayCambios()) {   // no se guardó: te quedas, con tus cambios
       if (_currentUser) alert('⚠ No se ha podido guardar. Sigues en la canción, con tus cambios.');
       return;
@@ -7430,7 +7893,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261202.1";
+const APP_VERSION = "20261208.1";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -7667,13 +8130,10 @@ async function secSendMenu(secId) {
 }
 
 async function _secSendDo(sec, destino, mover) {
-  // 1) Traer los datos actuales del destino
-  const { data: dst, error: e1 } = await _sb.from('Canciones')
-    .select('data').eq('id', destino.id).single();
+  // 1) Traer los datos actuales del destino (y cuándo se guardó: F74)
+  let { data: dst, error: e1 } = await _sb.from('Canciones')
+    .select('data, updated_at').eq('id', destino.id).single();
   if (e1 || !dst) { alert('No se pudo abrir la canción destino.'); return; }
-
-  const dstData = dst.data || { sections: [] };
-  dstData.sections = dstData.sections || [];
 
   // 2) Copia con identidades nuevas. SEGURIDAD AUDIO (misma regla que
   //    las versiones): el audio se DUPLICA en el almacén y el destino es
@@ -7697,12 +8157,24 @@ async function _secSendDo(sec, destino, mover) {
       return;
     }
   }
-  dstData.sections.push(copia);
-
-  // 3) Guardar el destino
-  const { data: ok, error: e2 } = await _sb.from('Canciones')
-    .update({ data: dstData, updated_at: new Date().toISOString() })
-    .eq('id', destino.id).select('id');
+  // 3) Guardar el destino. F74: solo si nadie lo ha guardado desde que se
+  //    leyó; si no, se vuelve a leer y se añade ahí (hasta 3 veces).
+  let ok = null, e2 = null;
+  for (let vuelta = 0; vuelta < 3 && !(ok && ok.length) && !e2; vuelta++) {
+    if (vuelta > 0) {
+      const r = await _sb.from('Canciones').select('data, updated_at').eq('id', destino.id).single();
+      if (r.error || !r.data) break;
+      dst = r.data;
+    }
+    const dstData = dst.data || { sections: [] };
+    dstData.sections = dstData.sections || [];
+    dstData.sections.push(copia);
+    let q = _sb.from('Canciones')
+      .update({ data: dstData, updated_by: currentUserName(), updated_at: new Date().toISOString() })
+      .eq('id', destino.id);
+    q = dst.updated_at == null ? q.is('updated_at', null) : q.eq('updated_at', dst.updated_at);
+    ({ data: ok, error: e2 } = await q.select('id'));
+  }
   setCloudStatus('');
   if (e2 || !ok || !ok.length) {
     if (rutaNueva) { try { await deleteAudioFromStorage(rutaNueva); } catch (e) {} }
@@ -8388,6 +8860,12 @@ function render(scrollTargetId) {
           rowWrap.classList.toggle("fila-sin-contenido", !vozTa.value.trim());   // F38
         });
         barLine.appendChild(vozTa);
+        // F75: su primera línea, para la 🎤 en «1ª línea»
+        const voz1 = document.createElement("div");
+        voz1.className = "voz-1a";
+        voz1.textContent = _letraPrimera(vozTa.value);
+        vozTa.addEventListener("input", () => { voz1.textContent = _letraPrimera(vozTa.value); });
+        barLine.appendChild(voz1);
         // Use rAF to ensure layout is painted before measuring scrollHeight
         requestAnimationFrame(() => requestAnimationFrame(autoResize));
       } else {
@@ -8664,6 +9142,19 @@ function insertSectionAt(idx) {
 // INSTRUMENT FILTER
 // ═══════════════════════════════════════════════
 let _activeInst = new Set(["all"]);
+// F75: las de tipo «letra» que están en «1ª línea» (siempre dentro de _activeInst)
+let _letra1 = new Set();
+// La primera línea con texto de una letra (con «…» si hay más)
+function _letraPrimera(t) {
+  const ls = String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
+  return ls.length ? ls[0] + (ls.length > 1 ? ' …' : '') : '';
+}
+// Pastillas (filtro y Preferencias) al día con _activeInst y _letra1
+function _pillsLetraSync() {
+  document.querySelectorAll('.inst-pill').forEach(pill => {
+    pill.classList.toggle('letra-1a', _letra1.has(pill.dataset.inst) && _activeInst.has(pill.dataset.inst));
+  });
+}
 
 function toggleInstFilter(inst) {
   if (inst === "all") {
@@ -8674,6 +9165,12 @@ function toggleInstFilter(inst) {
     } else {
       _activeInst = new Set(["all"]); // volver a mostrar todo
     }
+  } else if (instEsLetra(inst)) {
+    // F75: la letra, como un regulador: oculta → toda → 1ª línea → oculta
+    _activeInst.delete("all");
+    if (!_activeInst.has(inst)) { _activeInst.add(inst); _letra1.delete(inst); }
+    else if (!_letra1.has(inst)) { _letra1.add(inst); }
+    else { _activeInst.delete(inst); _letra1.delete(inst); }
   } else {
     _activeInst.delete("all");
     if (_activeInst.has(inst)) {
@@ -8683,6 +9180,7 @@ function toggleInstFilter(inst) {
       _activeInst.add(inst);
     }
   }
+  if (inst === "all") _letra1.clear();   // F75: «Todos» = la letra entera
   // Update pill UI
   const allPill = document.querySelector(".inst-pill-all");
   document.querySelectorAll(".inst-pill").forEach(pill => {
@@ -8693,6 +9191,7 @@ function toggleInstFilter(inst) {
   if (allPill) {
     allPill.classList.toggle("sections-only", _activeInst.size === 0);
   }
+  _pillsLetraSync();   // F75
   applyInstFilter();
 }
 
@@ -8702,6 +9201,7 @@ function applyInstFilter() {
   document.querySelectorAll(".row-wrap[data-instrument]").forEach(rw => {
     const inst = rw.dataset.instrument;
     rw.classList.toggle("inst-hidden", !showAll && !_activeInst.has(inst));
+    rw.classList.toggle("letra-1a", !showAll && _letra1.has(inst));   // F75
   });
   // Filter add-row buttons: show only buttons matching active filter
   document.querySelectorAll(".add-row-inst-btn[data-inst]").forEach(btn => {
@@ -8729,12 +9229,16 @@ function applyDefaultView() {
   } else {
     _activeInst = new Set(view);              // vista personalizada
   }
+  // F75: las de letra que cada uno quiere en «1ª línea»
+  const l1 = Array.isArray(_userSettings.defaultLetra1) ? _userSettings.defaultLetra1 : [];
+  _letra1 = new Set(Array.isArray(view) ? l1.filter(k => view.includes(k)) : []);
   // Sincronizar las pills de la barra de filtro
   const allPill = document.querySelector(".inst-pill-all");
   document.querySelectorAll(".inst-pill").forEach(pill => {
     pill.classList.toggle("active", _activeInst.has(pill.dataset.inst));
   });
   if (allPill) allPill.classList.toggle("sections-only", _activeInst.size === 0);
+  _pillsLetraSync();   // F75
   applyInstFilter();
 }
 
@@ -10038,9 +10542,14 @@ async function calibSave() {
   const btn = document.getElementById("calibSaveBtn");
   try {
     if (_currentSongId) {
-      const fotoEnviada = _fotoDe(songData);   // F55
-      const r = await _sb.from("Canciones").update({ data: songData, updated_at: new Date().toISOString() }).eq("id", _currentSongId);
-      if (r && !r.error) _fotoPoner(fotoEnviada);
+      // F74: sin machacar (el 07/12 se perdió así una sincronía), y con quién
+      const r = await _guardarCancion(() => ({ updated_by: currentUserName() }));
+      if (r.cancelado) {
+        if (btn) { btn.textContent = "Sin guardar"; setTimeout(function() { btn.textContent = "✓ Guardar calibración"; }, 2000); }
+        return;
+      }
+      if (r.error) throw new Error(r.error);
+      _fotoPoner(_fotoDe(r.enviado));   // F55
     }
     if (btn) {
       btn.textContent = "✓ ¡Guardado!";
@@ -16121,8 +16630,13 @@ function openLibConfig() {
 // 'guit1','guit2','bajo','bat','voz'). Vacío = solo secciones.
 function dvRenderPills() {
   const view = _userSettings.defaultView || [];
+  const l1 = _userSettings.defaultLetra1 || [];   // F75
   document.querySelectorAll('#defaultViewPills .dv-pill').forEach(p => {
-    p.classList.toggle('active', view.includes(p.dataset.inst));
+    const k = p.dataset.inst, uno = view.includes(k) && l1.includes(k);
+    p.classList.toggle('active', view.includes(k));
+    p.classList.toggle('letra-1a', uno);
+    if (!p.dataset.txt) p.dataset.txt = p.textContent;
+    p.textContent = p.dataset.txt + (uno ? ' · 1ª línea' : '');
   });
 }
 
@@ -16177,7 +16691,14 @@ function dvTogglePill(inst) {
   if (!Array.isArray(_userSettings.defaultView)) _userSettings.defaultView = [];
   const view = _userSettings.defaultView;
   const i = view.indexOf(inst);
-  if (i >= 0) view.splice(i, 1);
+  if (instEsLetra(inst)) {
+    // F75: oculta → toda → 1ª línea → oculta (la 1ª línea, aparte: las versiones viejas no la ven)
+    if (!Array.isArray(_userSettings.defaultLetra1)) _userSettings.defaultLetra1 = [];
+    const l1 = _userSettings.defaultLetra1, j = l1.indexOf(inst);
+    if (i < 0) { view.push(inst); if (j >= 0) l1.splice(j, 1); }
+    else if (j < 0) l1.push(inst);
+    else { view.splice(i, 1); l1.splice(j, 1); }
+  } else if (i >= 0) view.splice(i, 1);
   else view.push(inst);
   dvRenderPills();
 }
