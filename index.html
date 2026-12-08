@@ -1354,7 +1354,7 @@ input, textarea, select, [contenteditable="true"] {
   #btnReadonly .lbl-tocar  { display: none !important; }
   #btnReadonly .lbl-editar { display: none !important; }
   #btnReadonly::before { content: '👁'; font-size: 1rem; }
-  body.readonly #btnReadonly::before { content: '✎'; font-size: 1rem; }
+  body.readonly #btnReadonly::before { content: '✏️'; font-size: 1rem; }
 
   /* Guardar → solo ☁ en landscape */
   .btn-save-cloud { flex: 0 0 auto !important; padding: 9px 11px !important; font-size: 0 !important; letter-spacing: 0 !important; min-width: 0 !important; }
@@ -1665,7 +1665,7 @@ body.readonly #btnReadonly {
   flex-shrink: 0;
 }
 body.readonly #btnReadonly::before {
-  content: '✎';
+  content: '✏️';
   font-size: 1.1rem;
 }
 
@@ -3980,8 +3980,7 @@ body.readonly #playBar { display: flex !important; }
 ─────────────────────────────────────────────────────────── */
 #hdrBtnPlay,
 #syncPlayBtn,
-#syncPlayAudioBtn,
-#btnReadonlyPlay {
+#syncPlayAudioBtn {   /* F78: sin #btnReadonlyPlay, que va gris como 🎯 y 🐯 */
   font-family: var(--font-data);
   font-size: 0.9rem;
   font-weight: 700;
@@ -4913,7 +4912,7 @@ body.readonly #btnCalibrate { display: inline-flex !important; }
         <div style="margin-left:auto;display:flex;align-items:center;gap:6px;">
           <button class="btn hdr-icon-btn" id="btnCalibrate" onclick="openCalibModal()" title="Calibrar secciones" style="display:none;line-height:1;vertical-align:middle;">🎯</button>
           <button class="btn hdr-icon-btn" id="btnBanda" onclick="toggleBanda()" title="Modo banda — sincronía con el grupo" style="display:none;line-height:1;vertical-align:middle;">🐯</button>
-          <button class="btn hdr-icon-btn" id="btnReadonlyPlay" onclick="toggleReadonly()" title="Volver a editar">✎</button>
+          <button class="btn hdr-icon-btn" id="btnReadonlyPlay" onclick="toggleReadonly()" title="Volver a editar">✏️</button>
         </div>
       </div>
     </div>
@@ -7893,7 +7892,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261208.1";
+const APP_VERSION = "20261208.2";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -9114,7 +9113,7 @@ function render(scrollTargetId) {
           color:${color};padding:2px 8px 2px 10px;
           pointer-events:none;user-select:none; -webkit-user-select:none;
         `;
-        block.insertBefore(tag, block.firstChild);
+        block.insertBefore(tag, block.firstChild); _eagleLabelPlay(tag, block.dataset.secid);   // F77
       });
     }
   }
@@ -18168,7 +18167,7 @@ function drumPatternToHTML(dp, colorClass) {
 </div>
 <button id="btnImmersive" onclick="toggleImmersive()" title="Modo inmersivo">⛶</button>
 <button id="btnImmersiveBack" onclick="immersiveBack()" title="Volver">🎵</button>
-<button id="btnImmersiveEdit" onclick="toggleReadonly()" title="Editar / Tocar"><span class="ie-editar">✎</span><span class="ie-tocar">👁</span></button>
+<button id="btnImmersiveEdit" onclick="toggleReadonly()" title="Editar / Tocar"><span class="ie-editar">✏️</span><span class="ie-tocar">👁</span></button>
 <button id="btnImmersiveStop" onclick="ampliadaParar()" title="Parar" aria-label="Parar">■</button>
 <button id="btnImmersiveMas" onclick="ampBarraAbrir()" title="Más opciones" aria-label="Más opciones">⋯</button>
 <div id="ampBarra" role="toolbar" aria-label="Opciones de la canción"><span class="ab-fijos" id="ampIzq"></span><div class="ab-medio" id="ampMedio"></div><span class="ab-fijos" id="ampDer"></span></div>
@@ -18336,6 +18335,12 @@ body.eagle-mode.readonly [id^="eagleSecLabel-ind-"] {
 body.eagle-mode.readonly .eagle-sec-label-global::after,
 body.eagle-mode.readonly [id^="eagleSecLabel-ind-"]::after {
   content: ""; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px;
+}
+/* F77: el ▶ del audio de la sección, junto a su nombre (encima del ::after) */
+body.readonly .eagle-sec-play.sec-play-btn.visible {
+  display: inline-flex !important; vertical-align: middle;
+  width: 22px; height: 22px; margin-left: 8px; font-size: 0.6rem; letter-spacing: 0;
+  position: relative; z-index: 2; pointer-events: auto;
 }
 
 /* ☰ Secciones — solo visible en Tocar */
@@ -18814,10 +18819,28 @@ function _eagleActivateSection(block, e) {
         color:${color};padding:2px 8px 2px 10px;
         pointer-events:none;user-select:none; -webkit-user-select:none;
       `;
-      block.insertBefore(tag, block.firstChild);
+      block.insertBefore(tag, block.firstChild); _eagleLabelPlay(tag, block.dataset.secid);   // F77
     }
     // Sin listener de click fuera — solo toggle en la misma sección
   }
+}
+
+// F77: en Tocar, el nombre de la sección lleva el ▶ de su audio (si tiene).
+// Usa toggleSectionAudio como el ▶ de la cabecera (que el Águila oculta en
+// Tocar). stopPropagation: tocar el nombre lleva la canción ahí (F40); el ▶ no.
+function _eagleLabelPlay(tag, secId) {
+  if (!_readonly || !tag || tag.querySelector('.eagle-sec-play')) return;
+  const sec = songData.sections.find(s => s.id === secId);
+  if (!sec || !sec.audio || !sec.audio.src) return;
+  const b = document.createElement('button');
+  b.className = 'sec-play-btn visible eagle-sec-play';
+  b.dataset.secId = secId;
+  b.title = 'Escuchar audio de esta sección';
+  const suena = _secAudioId === secId && _secAudioEl && !_secAudioEl.paused;
+  b.textContent = suena ? '⏸' : '▶';
+  if (suena) b.classList.add('playing');
+  b.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); toggleSectionAudio(secId, b); });
+  tag.appendChild(b);
 }
 
 // F67: lo que se toca para escribir o cambiar algo dentro de una sección.
@@ -18945,7 +18968,7 @@ function toggleEagleMode() {
           color:${color};padding:2px 8px 2px 10px;
           pointer-events:none;user-select:none; -webkit-user-select:none;
         `;
-        block.insertBefore(tag, block.firstChild);
+        block.insertBefore(tag, block.firstChild); _eagleLabelPlay(tag, block.dataset.secid);   // F77
       });
     }
 
@@ -18990,7 +19013,7 @@ function eagleToggleSections() {
         color:${color};padding:2px 8px 2px 10px;
         pointer-events:none;user-select:none; -webkit-user-select:none;
       `;
-      block.insertBefore(tag, block.firstChild);
+      block.insertBefore(tag, block.firstChild); _eagleLabelPlay(tag, block.dataset.secid);   // F77
     });
   } else {
     // Quitar todos los labels globales
@@ -19200,7 +19223,7 @@ function _ampFijosHTML() {
   const izq = (back && back.classList.contains('hay-vuelta') ? B('volver', _ampEsc(back.textContent), '', back.title || 'Volver') : '')
     + B('mas', '⋯', 'on', 'Cerrar opciones');
   const sucio = typeof _hayCambios === 'function' && _hayCambios();
-  const der = B('modo', _readonly ? '✎' : '👁', !_readonly && sucio ? 'punto' : '', _readonly ? 'Pasar a Editar' : 'Pasar a Tocar')
+  const der = B('modo', _readonly ? '✏️' : '👁', !_readonly && sucio ? 'punto' : '', _readonly ? 'Pasar a Editar' : 'Pasar a Tocar')
     + B('ampliada', '⛶', 'on', 'Salir de la pantalla ampliada');
   return [izq, der];
 }
