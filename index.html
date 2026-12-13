@@ -470,6 +470,24 @@ body {
   vertical-align: middle;
 }
 
+/* F83: volver = ‹ + el icono de donde vienes, con el borde del tema */
+.vb-flecha {
+  display: inline-block; color: var(--accent);
+  font-family: var(--font-data); font-weight: 700;
+  font-size: 1.3em; line-height: 0.6; margin: 0 2px 0 -2px;
+  transform: translateY(-0.04em);
+}
+#btnEditorBack, #cmReturnBtn { border-color: var(--accent); }
+/* F84: el empujoncito (las primeras veces que abres una canción) */
+@keyframes vb-empuje {
+  0%, 30%, 60%, 100% { transform: translateX(0); }
+  15%, 45% { transform: translateX(-6px); }
+}
+#btnEditorBack.empuje, #cmReturnBtn.empuje, #btnImmersiveBack.empuje { animation: vb-empuje 1.2s ease-in-out 1; }
+@media (prefers-reduced-motion: reduce) {
+  #btnEditorBack.empuje, #cmReturnBtn.empuje, #btnImmersiveBack.empuje { animation: none; }
+}
+
 /* Dropdown exportar */
 .hdr-export-wrap {
   position: relative;
@@ -4869,7 +4887,7 @@ body.readonly #btnCalibrate { display: inline-flex !important; }
 
     <!-- FILA ÚNICA: Volver · Audio · ↩ · ⇅ · ↪ · Guardar · Tocar · Tema -->
     <div class="mhdr-row2">
-      <button class="btn hdr-icon-btn" id="btnEditorBack" onclick="editorGoBack()" title="Volver" style="font-size:1.1rem;">🎵</button>
+      <button class="btn hdr-icon-btn" id="btnEditorBack" onclick="editorGoBack()" title="Volver" style="font-size:1.1rem;"><span class="vb-flecha" aria-hidden="true">‹</span>🎵</button>
       <!-- ── Controles de edición (ocultos en modo Tocar) ── -->
       <div id="songAudioPlayer" style="display:none;">
         <button class="sap-play" id="sapPlayBtn" onclick="toggleSongAudio()" style="display:none;">▶</button>
@@ -4896,7 +4914,7 @@ body.readonly #btnCalibrate { display: inline-flex !important; }
            Orden fijo: [🎭] [Manual|Sync] [zona-manual ó zona-sync] [🎯][🐯][✎]  -->
       <div id="playBar" style="display:none;flex:1;align-items:center;gap:6px;min-width:0;">
         <!-- Volver concierto -->
-        <button id="cmReturnBtn" class="btn hdr-icon-btn" onclick="playBarBack()" title="Volver" style="display:none;line-height:1;vertical-align:middle;">🎭</button>
+        <button id="cmReturnBtn" class="btn hdr-icon-btn" onclick="playBarBack()" title="Volver" style="display:none;line-height:1;vertical-align:middle;"><span class="vb-flecha" aria-hidden="true">‹</span>🎭</button>
         <!-- Toggle Manual / Sync -->
         <div id="scrollModeToggle">
           <button id="toggleManualBtn" class="mode-pill active" onclick="setScrollMode('manual')">Manual</button>
@@ -5419,13 +5437,15 @@ const Router = (function () {
   // and cmReturnBtn (playBar / Tocar mode). Both reflect the same origin.
   function _syncBackBtn() {
     const info = backInfo();
+    // F83: ‹ + el icono de donde vienes (los iconos son los de SCREENS)
+    const vuelta = info ? '<span class="vb-flecha" aria-hidden="true">‹</span>' + info.icon : '';
 
     // playBar return button (Tocar)
     const cmBtn = document.getElementById('cmReturnBtn');
     if (cmBtn) {
       if (info) {
         cmBtn.style.display = 'flex';
-        cmBtn.textContent = info.icon;
+        cmBtn.innerHTML = vuelta;
         cmBtn.title = info.title;
       } else {
         cmBtn.style.display = 'none';
@@ -5437,14 +5457,14 @@ const Router = (function () {
     // editor header back button (Editar)
     const edBtn = document.getElementById('btnEditorBack');
     if (edBtn && info) {
-      edBtn.textContent = info.icon;
+      edBtn.innerHTML = vuelta;
       edBtn.title = info.title;
     }
 
     // F52: el volver flotante de la pantalla ampliada
     const imBtn = document.getElementById('btnImmersiveBack');
     if (imBtn) {
-      if (info) { imBtn.textContent = info.icon; imBtn.title = info.title; }
+      if (info) { imBtn.innerHTML = vuelta; imBtn.title = info.title; }
       imBtn.classList.toggle('hay-vuelta', !!info);
     }
   }
@@ -6982,6 +7002,7 @@ async function openSong(id, playMode = true) {
   // concert) para poder volver a ella. El editor es la capa base que queda
   // visible al ocultar todas las pantallas (lo hace Router._apply('song')).
   Router.go('song');
+  _empujoncito();   // F84
   loadSong(data.data);
   _nubeBasePoner(data.updated_at, songData);   // F74: cómo estaba en la nube al abrirla
   applyDefaultView();   // arrancar en la vista por defecto del usuario
@@ -7020,6 +7041,7 @@ function newSong() {
   _fotoTomar();   // F55: la plantilla sin tocar no pide guardar
   // Router: canción nueva se abre como 'song' (apila la pantalla actual)
   Router.go('song');
+  _empujoncito();   // F84
   setCloudStatus("");
   window._immersiveDeactivate && window._immersiveDeactivate();
   window._immersiveResetZoom && window._immersiveResetZoom();
@@ -7904,7 +7926,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261212.2";
+const APP_VERSION = "20261212.3";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -12083,6 +12105,23 @@ function _audioElegir() {
   const inp = document.getElementById('audioFileInput');
   if (_esIOS()) inp.accept = _AUDIO_ACCEPT_IOS;
   inp.click();
+}
+
+// F84: las primeras veces que se abre una canción con vuelta (en cada
+// aparato), el volver que esté a la vista (cabecera en Editar, barra en
+// Tocar o flotante de la ampliada) da dos saltitos a la izquierda.
+const _EMPUJES = 4;
+function _empujoncito() {
+  if (!Router.backInfo()) return;
+  let n = 0; try { n = +localStorage.getItem('bt_empujoncito') || 0; } catch (e) {}
+  if (n >= _EMPUJES) return;
+  try { localStorage.setItem('bt_empujoncito', String(n + 1)); } catch (e) {}
+  setTimeout(() => ['btnEditorBack', 'cmReturnBtn', 'btnImmersiveBack'].forEach(id => {
+    const b = document.getElementById(id);
+    if (!b || !b.getClientRects().length) return;   // solo el que se ve (uno oculto saltaría al aparecer)
+    b.classList.remove('empuje'); void b.offsetWidth; b.classList.add('empuje');
+    setTimeout(() => b.classList.remove('empuje'), 1300);
+  }), 700);
 }
 
 function handleAudioFile(e) {
@@ -18192,7 +18231,7 @@ function drumPatternToHTML(dp, colorClass) {
   ">preparados...</div>
 </div>
 <button id="btnImmersive" onclick="toggleImmersive()" title="Modo inmersivo">⛶</button>
-<button id="btnImmersiveBack" onclick="immersiveBack()" title="Volver">🎵</button>
+<button id="btnImmersiveBack" onclick="immersiveBack()" title="Volver"><span class="vb-flecha" aria-hidden="true">‹</span>🎵</button>
 <button id="btnImmersiveEdit" onclick="toggleReadonly()" title="Editar / Tocar"><span class="ie-editar">✏️</span><span class="ie-tocar">👁</span></button>
 <button id="btnImmersiveStop" onclick="ampliadaParar()" title="Parar" aria-label="Parar">■</button>
 <button id="btnImmersiveMas" onclick="ampBarraAbrir()" title="Más opciones" aria-label="Más opciones">⋯</button>
@@ -18511,9 +18550,9 @@ body.immersive-ok.immersive-mode #btnImmersiveBack.hay-vuelta {
   z-index: 9999;
   right: 84px;                                     /* F61: en fila, a la izquierda del ✎ */
   bottom: calc(12px + env(safe-area-inset-bottom));
-  width: 26px;
+  width: auto; min-width: 26px;                    /* F83: cabe el ‹ (crece a la izquierda) */
   height: 24px;
-  padding: 0;
+  padding: 0 4px 0 3px;
   font-size: 0.8rem;
   line-height: 1;
   border: 1px solid var(--accent);
@@ -19252,7 +19291,7 @@ function _ampMedioHTML() {
 function _ampFijosHTML() {
   const B = (id, txt, cls, label) => `<button class="ab-b ${cls || ''}" data-ab="${id}" aria-label="${_ampEsc(label)}">${txt}</button>`;
   const back = document.getElementById('btnImmersiveBack');
-  const izq = (back && back.classList.contains('hay-vuelta') ? B('volver', _ampEsc(back.textContent), '', back.title || 'Volver') : '')
+  const izq = (back && back.classList.contains('hay-vuelta') ? B('volver', back.innerHTML, '', back.title || 'Volver') : '')
     + B('mas', '⋯', 'on', 'Cerrar opciones');
   const sucio = typeof _hayCambios === 'function' && _hayCambios();
   const der = B('modo', _readonly ? '✏️' : '👁', !_readonly && sucio ? 'punto' : '', _readonly ? 'Pasar a Editar' : 'Pasar a Tocar')
