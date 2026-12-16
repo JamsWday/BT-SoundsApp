@@ -7926,7 +7926,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261212.3";
+const APP_VERSION = "20261216.2";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -20425,6 +20425,33 @@ document.addEventListener('DOMContentLoaded', function() {
 .ev-att-btn.yes.active { background:rgba(61,186,110,0.18); color:#3dba6e; border-color:#3dba6e; font-weight:700; }
 .ev-att-btn.no.active  { background:rgba(232,64,64,0.18);  color:#ff6666; border-color:#ff6666; font-weight:700; }
 .ev-att-btn:hover { border-color:var(--accent); }
+/* F85 · ensayos sin hora fija: la hora de cada uno y cuándo coincidís */
+.ev-horas .evh-filas { display:flex; flex-direction:column; gap:5px; margin-top:4px; }
+.evh-fila { display:grid; grid-template-columns:58px 82px minmax(0,1fr); align-items:center; gap:6px; }
+.evh-nom { font-family:var(--font-body); font-size:0.78rem; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.evh-fila.mia .evh-nom { font-weight:700; }
+.evh-h { font-family:var(--font-data); font-size:0.66rem; color:var(--muted); white-space:nowrap; }
+.evh-h.yes { color:#3dba6e; } .evh-h.no { color:#ff6666; } .evh-h.pend { color:#e8c840; }
+.evh-pista { position:relative; height:10px; border-radius:4px; background:color-mix(in srgb, var(--muted) 16%, transparent); }
+.evh-b { position:absolute; top:0; bottom:0; border-radius:4px; background:#3dba6e; }
+.evh-b.evh-adapta { background:transparent; border:1.5px dashed #3dba6e; box-sizing:border-box; }
+.evh-b.evh-j { background:var(--accent); }
+.evh-juntos .evh-h { color:var(--accent); }
+.evh-eje .evh-pista { background:none; height:12px; }
+.evh-eje .evh-pista span { position:absolute; top:0; transform:translateX(-50%); font-family:var(--font-data); font-size:0.58rem; color:var(--muted); line-height:12px; }
+.evh-eje .evh-pista span.pri { transform:none; }
+.evh-eje .evh-pista span.ult { transform:translateX(-100%); }
+.evh-coinc { margin-top:9px; font-family:var(--font-body); font-size:0.76rem; color:var(--text); line-height:1.35; }
+.evh-coinc.ok { color:var(--accent); } .evh-coinc.poco { color:#e8c840; } .evh-coinc.solo { color:var(--muted); }
+.cal-event-meta .ev-hora-auto { color:var(--accent); }   /* F86 */
+.evh-acts { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; }
+.evh-acts .ev-att-btn { padding:0 7px; font-size:0.6rem; flex:1 1 auto; justify-content:center; }
+.ev-att-btn.horas.active { background:color-mix(in srgb, var(--accent) 16%, transparent); color:var(--accent); border-color:var(--accent); font-weight:700; }
+.evh-editor { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:9px; font-family:var(--font-body); font-size:0.78rem; color:var(--muted); }
+.evh-editor input[type=time] { font-family:var(--font-data); font-size:0.85rem; padding:3px 6px; min-height:32px; width:6.6em; border-radius:8px;
+  border:1.5px solid var(--accent); background:var(--surface, rgba(255,255,255,0.05)); color:var(--text); color-scheme:dark; }
+.evh-err { flex-basis:100%; color:#ff6666; font-size:0.72rem; }
+.evh-err:empty { display:none; }
 .cal-event-card.otro     { border-left-color: #3a9fd4; box-shadow: 0 2px 10px rgba(58,159,212,0.18); }
 .cal-event-card.otro:hover { box-shadow: 0 4px 18px rgba(58,159,212,0.3); }
 .cal-event-title {
@@ -21104,7 +21131,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     <div class="cal-form-row">
       <label class="cal-form-label">Tipo *</label>
-      <select class="cal-form-select" id="calFormType" onchange="calFormCheckConflict()">
+      <select class="cal-form-select" id="calFormType" onchange="calFormCheckConflict(); calFormTipoCambio()">
         <option value="ensayo">🎸 Ensayo</option>
         <option value="concierto">🎤 Concierto</option>
         <option value="birra">🍺 Quedada</option>
@@ -21122,10 +21149,18 @@ document.addEventListener('DOMContentLoaded', function() {
         <label class="cal-form-label">Fecha *</label>
         <input class="cal-form-input" type="date" id="calFormDate" onchange="calFormCheckConflict()" style="color-scheme:dark;" />
       </div>
-      <div class="cal-form-row">
-        <label class="cal-form-label">Hora</label>
+      <div class="cal-form-row" id="calFormTimeRow">
+        <label class="cal-form-label">A las</label>
         <input class="cal-form-input" type="time" id="calFormTime" style="color-scheme:dark;" />
       </div>
+    </div>
+
+    <div class="cal-form-row" id="calFormHoraModoRow">
+      <label class="cal-form-label">Hora</label>
+      <select class="cal-form-select" id="calFormHoraModo" onchange="calFormHoraModoCambio()">
+        <option value="libre">🪄 Automática · sale de cuándo coincidís</option>
+        <option value="fija">⏰ Fija</option>
+      </select>
     </div>
 
     <div class="cal-form-row">
@@ -21182,6 +21217,8 @@ let _calSetlists = {};
 let _calPlayAbierto = null;
 let _calAvail  = {};       // { "YYYY-MM-DD": { member_key: 'yes'|'no' } }
 let _calEvRsvp = {};       // { event_id: { member_key: 'yes'|'no' } } — asistencia por evento
+let _calEvHoras = {};      // F85: { event_id: { member_key: {desde, hasta} } } — «mis horas»
+let _calEvHorasEditando = null;   // F85: el evento cuyas horas estoy poniendo
 let _calEvGuests = {};     // { event_id: [{key,name,status}] } — gente de FUERA de la banda
 let _calOpenDate = null;   // currently open day panel date string
 
@@ -21938,16 +21975,23 @@ async function _calLoadData() {
 
   // Asistencia por evento (cal_event_rsvp) de los eventos cargados
   _calEvRsvp = {};
+  _calEvHoras = {};
   _calEvGuests = {};
   _calPlays = {};
   _calSetlists = {};
   const _evIds = _calEvents.map(e => e.id).filter(Boolean);
   if (_evIds.length) {
-    const { data: _rs } = await _sb.from('cal_event_rsvp')
-      .select('event_id, member_key, member_name, status').in('event_id', _evIds);
+    // F85: con sus horas; si la base aún no las tiene (sin E1), sin ellas
+    let { data: _rs, error: _rsErr } = await _sb.from('cal_event_rsvp')
+      .select('event_id, member_key, member_name, status, desde, hasta').in('event_id', _evIds);
+    if (_rsErr) ({ data: _rs } = await _sb.from('cal_event_rsvp')
+      .select('event_id, member_key, member_name, status').in('event_id', _evIds));
     (_rs || []).forEach(r => {
       if (!_calEvRsvp[r.event_id]) _calEvRsvp[r.event_id] = {};
       _calEvRsvp[r.event_id][r.member_key] = r.status;
+      if (r.status === 'yes' && r.desde && r.hasta)
+        (_calEvHoras[r.event_id] = _calEvHoras[r.event_id] || {})[r.member_key] =
+          { desde: String(r.desde).slice(0, 5), hasta: String(r.hasta).slice(0, 5) };
       // Los que no son de la banda son INVITADOS: van a su propia fila
       if (!CAL_MEMBERS.some(m => m.key === r.member_key)) {
         (_calEvGuests[r.event_id] = _calEvGuests[r.event_id] || [])
@@ -22077,7 +22121,7 @@ function _calRender() {
     top.appendChild(numEl);
 
     // Event icons (emoji only, compact)
-    const dayEvents = _calEvents.filter(e => e.date === ds).sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+    const dayEvents = _calEvents.filter(e => e.date === ds).sort(_evOrden);
     if (dayEvents.length) {
       const isMobile = window.innerWidth <= 640;
       if (isMobile) {
@@ -22141,6 +22185,7 @@ function _calRender() {
 // ── Day panel ────────────────────────────────────────────
 function _calOpenDayPanel(dateStr) {
   _calOpenDate = dateStr;
+  _calEvHorasEditando = null;   // F85
 
   const d    = new Date(dateStr + 'T12:00:00');
   const day  = d.getDate();
@@ -22167,7 +22212,7 @@ function _calRenderPanelBody(dateStr) {
   const myStatus = dayAvail[myKey] || 'none';
 
   // ── Events (PRIMERO) ──
-  const dayEvents = _calEvents.filter(e => e.date === dateStr).sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+  const dayEvents = _calEvents.filter(e => e.date === dateStr).sort(_evOrden);
   const evSection = document.createElement('div');
 
   const evTitle = document.createElement('div');
@@ -22193,6 +22238,7 @@ function _calRenderPanelBody(dateStr) {
       const noVienen = CAL_MEMBERS.filter(m => _calEvRespuesta(ev, m.key) === 'no').length;
       // F72: llegada la hora, ya no es quién viene sino quién vino.
       const _vino = _evEmpezado(ev);
+      const _libre = _evLibre(ev);   // F85: sin hora fija
       let conflictHtml = '';
       if ((ev.type==='ensayo' || ev.type==='concierto' || ev.type==='birra') && noVienen > 0) {
         const _txt = _vino ? (noVienen > 1 ? 'no vinieron' : 'no vino') : (noVienen > 1 ? 'no vienen' : 'no viene');
@@ -22214,7 +22260,7 @@ function _calRenderPanelBody(dateStr) {
       }).join('');
       const myR = _calEvRespuesta(ev, myKey) || 'none';   // F69: «no puedo» = No voy marcado
       // F69: si te toca confirmar, la pregunta encima de tus botones.
-      const _pregunta = (myR === 'pend' && !_vino) ? (ev.time ? '¿Te va bien a las ' + ev.time.slice(0,5) + '?' : '¿Te va bien?') : '';
+      const _pregunta = (myR === 'pend' && !_vino && !_libre) ? (ev.time ? '¿Te va bien a las ' + ev.time.slice(0,5) + '?' : '¿Te va bien?') : '';
       // Invitados (solo si hay): fila propia ANTES de la banda
       const _guests = _calEvGuests[ev.id] || [];
       const guestHtml = _guests.length ? `
@@ -22240,7 +22286,8 @@ function _calRenderPanelBody(dateStr) {
       // vengo yo son la misma pregunta. Los botones se van a la derecha
       // con margin-left:auto, y si la banda crece y no caben, la fila
       // envuelve sola (flex-wrap) en vez de desbordarse.
-      const attHtml = `
+      // F85: sin hora fija (y antes de empezar), la hora de cada uno y cuándo coincidís
+      const attHtml = (_libre && !_vino) ? guestHtml + _evHorasHtml(ev, dateStr) : `
         ${guestHtml}
         <div class="ev-block ev-block-att${_vino ? ' ev-vino' : ''}">
         ${_vino ? '<div class="ev-att-tit">¿Quién vino?<span>toca para marcar</span></div>' : ''}
@@ -22345,7 +22392,7 @@ function _calRenderPanelBody(dateStr) {
         <div class="cal-event-title">${icon} ${ev.title||'—'}</div>
         <div class="cal-event-meta">
           <span>🏷 ${typeLabel}</span>
-          ${ev.time ? `<span>🕐 ${ev.time.slice(0,5)}</span>` : ''}
+          ${_libre ? `<span class="ev-hora-auto">🕐 ${_evHoraAutoTexto(ev)}</span>` : ev.time ? `<span>🕐 ${ev.time.slice(0,5)}</span>` : ''}
           ${ev.venue ? `<span>📍 ${ev.venue}</span>` : ''}
         </div>
         ${ev.notes ? `<div class="cal-event-notes" style="white-space:pre-wrap;">${ev.notes}</div>` : ''}
@@ -22464,6 +22511,9 @@ async function calEvRespond(eventId, status, dateStr) {
     }
   }
   if (error) { alert('Error al guardar tu respuesta.'); return; }
+  // F85: «No voy», o quitar la respuesta, se lleva las horas (la base también)
+  if ((status !== 'yes' || current === status) && _calEvHoras[eventId]) delete _calEvHoras[eventId][myKey];
+  _calEvHorasEditando = null;
   _calRenderPanelBody(dateStr);   // re-pintar el panel del día
   _calRenderCell(dateStr);        // …y la celda del mes (derivación "va a un evento")
 }
@@ -22488,6 +22538,7 @@ async function calEvMarcar(eventId, key, dateStr) {
   if (error) { alert('No se pudo marcar.'); return; }
   if (!_calEvRsvp[eventId]) _calEvRsvp[eventId] = {};
   _calEvRsvp[eventId][key] = status;
+  if (status !== 'yes' && _calEvHoras[eventId]) delete _calEvHoras[eventId][key];   // F85
   _calRenderPanelBody(dateStr);
   _calRenderCell(dateStr);
 }
@@ -22695,6 +22746,7 @@ async function calOpenForm(eventId, dateStr) {
     document.getElementById('calFormName').value    = ev.title  || '';
     document.getElementById('calFormDate').value    = ev.date   || '';
     document.getElementById('calFormTime').value    = ev.time ? ev.time.slice(0,5) : '';
+    document.getElementById('calFormHoraModo').value = ev.hora_libre ? 'libre' : 'fija';   // F85
     document.getElementById('calFormVenue').value   = ev.venue  || '';
     document.getElementById('calFormNotes').value   = ev.notes  || '';
     document.getElementById('calFormSetlist').value = ev.setlist_id || '';
@@ -22707,14 +22759,29 @@ async function calOpenForm(eventId, dateStr) {
     document.getElementById('calFormName').value    = '';
     document.getElementById('calFormDate').value    = dateStr || '';
     document.getElementById('calFormTime').value    = '';
+    document.getElementById('calFormHoraModo').value = 'libre';   // F85: un ensayo nuevo, sin hora fija
     document.getElementById('calFormVenue').value   = '';
     document.getElementById('calFormNotes').value   = '';
     document.getElementById('calFormSetlist').value = '';
     _calFormDate = dateStr || null;
   }
   document.getElementById('calFormConflict').classList.remove('show');
+  calFormHoraModoCambio();   // F85
   document.getElementById('calFormOverlay').classList.add('open');
   calFormCheckConflict();
+}
+
+// F85: «sin hora fija» esconde la hora. Un evento nuevo: ensayo, sin hora
+// fija; lo demás, con hora. Editando, se queda lo que tenga.
+function calFormHoraModoCambio() {
+  const libre = document.getElementById('calFormHoraModo').value === 'libre';
+  document.getElementById('calFormTimeRow').style.display = libre ? 'none' : '';
+}
+function calFormTipoCambio() {
+  if (document.getElementById('calFormEventId').value) return;
+  document.getElementById('calFormHoraModo').value =
+    document.getElementById('calFormType').value === 'ensayo' ? 'libre' : 'fija';
+  calFormHoraModoCambio();
 }
 
 function calCloseForm() {
@@ -22744,7 +22811,8 @@ async function calSaveEvent() {
   const type     = document.getElementById('calFormType').value;
   const title    = document.getElementById('calFormName').value.trim();
   const date     = document.getElementById('calFormDate').value;
-  const time     = document.getElementById('calFormTime').value || null;
+  const libre    = document.getElementById('calFormHoraModo').value === 'libre';   // F85
+  const time     = libre ? null : (document.getElementById('calFormTime').value || null);
   const venue    = document.getElementById('calFormVenue').value.trim() || null;
   const notes    = document.getElementById('calFormNotes').value.trim() || null;
   const setlistId = document.getElementById('calFormSetlist').value || null;
@@ -22755,15 +22823,15 @@ async function calSaveEvent() {
     type, title, date, time, venue, notes,
     setlist_id: setlistId,
     created_by: currentUserName(),
+    hora_libre: libre,   // F85
   };
 
-  let error;
-  if (id) {
-    ({ error } = await _sb.from('cal_events').update(payload).eq('id', id));
-  } else {
-    payload.created_at = new Date().toISOString();
-    ({ error } = await _sb.from('cal_events').insert(bandPayload(payload)));
-  }
+  const _guardar = () => id
+    ? _sb.from('cal_events').update(payload).eq('id', id)
+    : _sb.from('cal_events').insert(bandPayload(Object.assign({ created_at: new Date().toISOString() }, payload)));
+  let { error } = await _guardar();
+  // F85: si la base aún no sabe de «sin hora fija» (sin E1), como antes
+  if (error && /hora_libre/.test(error.message || '')) { delete payload.hora_libre; ({ error } = await _guardar()); }
 
   if (error) { alert('Error al guardar: ' + error.message); return; }
 
@@ -22978,6 +23046,181 @@ async function calSlAddMissing() {
 function _dateStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
+// ── F85 · Ensayos sin hora fija ─────────────────────────────────────────
+// Un ensayo «sin hora fija» (cal_events.hora_libre) no tiene hora: cada uno
+// dice la suya (cal_event_rsvp.desde/hasta) y la app dice cuándo coincidís.
+// «Voy» sin horas = «me adapto»: cuenta en lo que coincidáis, sin moverlo.
+// Solo cuenta la banda (los invitados no mueven el ensayo).
+const _COINC_MIN = 60;   // desde 1 hora juntos se dice «coincidís»
+function _evLibre(ev) { return !!(ev && ev.hora_libre); }
+function _hmMin(t) { const p = String(t).split(':'); return (+p[0]) * 60 + (+p[1] || 0); }
+function _minHm(n) { return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0'); }
+function _evHoras(ev, key) { return ((_calEvHoras[ev.id] || {})[key]) || null; }
+function _evCoincidencia(ev) {
+  const fijos = [], adapt = [], faltan = [], noVan = [];
+  CAL_MEMBERS.forEach(m => {
+    const r = _calEvRespuesta(ev, m.key), h = _evHoras(ev, m.key);
+    if (r === 'yes' && h) fijos.push({ key: m.key, d: _hmMin(h.desde), h: _hmMin(h.hasta) });
+    else if (r === 'yes') adapt.push(m.key);
+    else if (r === 'no') noVan.push(m.key);
+    else faltan.push(m.key);
+  });
+  const res = { fijos, adapt, faltan, noVan, mejor: null, otra: null };
+  if (!fijos.length) return res;
+  // Tramos entre cada llegada y cada salida, con quién está en cada uno;
+  // los tramos seguidos con la misma gente, juntos.
+  const cortes = [...new Set(fijos.flatMap(f => [f.d, f.h]))].sort((a, b) => a - b);
+  const tramos = [];
+  for (let i = 0; i < cortes.length - 1; i++) {
+    const a = cortes[i], b = cortes[i + 1];
+    const est = fijos.filter(f => f.d <= a && f.h >= b).map(f => f.key);
+    if (!est.length) continue;
+    const prev = tramos[tramos.length - 1];
+    if (prev && prev.b === a && prev.est.join() === est.join()) prev.b = b;
+    else tramos.push({ a, b, est });
+  }
+  // El mejor: más gente; a igualdad, más rato; a igualdad, antes.
+  const orden = (x, y) => (y.est.length - x.est.length) || ((y.b - y.a) - (x.b - x.a)) || (x.a - y.a);
+  const con = t => ({ desde: _minHm(t.a), hasta: _minHm(t.b), min: t.b - t.a, quien: t.est.concat(adapt) });
+  tramos.sort(orden);
+  res.mejor = con(tramos[0]);
+  if (res.mejor.min < _COINC_MIN) {   // poco rato: ¿hay uno de 1 hora con menos gente?
+    const largo = tramos.find(t => t.b - t.a >= _COINC_MIN && t.est.length + adapt.length >= 2);
+    if (largo) res.otra = con(largo);
+  }
+  return res;
+}
+// F86: la hora automática y la línea del quién: { hora, cls: ok | poco | solo, txt }.
+// hora = «19:30–20:30» si coincidís al menos dos (la de arriba en la tarjeta).
+function _evCoincTexto(ev, c) {
+  c = c || _evCoincidencia(ev);
+  const nom = k => (CAL_MEMBERS.find(m => m.key === k) || {}).name || k;
+  const lista = ks => ks.length > 1 ? ks.slice(0, -1).map(nom).join(', ') + ' y ' + nom(ks[ks.length - 1]) : ks.map(nom).join('');
+  const N = CAL_MEMBERS.length;
+  const falta = c.faltan.length ? ' · falta ' + lista(c.faltan) : '';
+  if (!c.mejor) {
+    if (!c.adapt.length) return null;
+    return { hora: null, cls: 'solo', txt: (c.adapt.length > 1 ? lista(c.adapt) + ' se adaptan' : nom(c.adapt[0]) + ' se adapta') + ' · falta que alguien diga su hora' };
+  }
+  const m = c.mejor;
+  if (m.quien.length < 2) return { hora: null, cls: 'solo', txt: 'Falta que digan los demás' };
+  const cuantos = q => q.length === N ? (N === 4 ? 'los cuatro' : 'todos') : q.length + ' de ' + N;
+  const hora = m.desde + '–' + m.hasta;
+  if (m.min < _COINC_MIN)
+    return { hora, cls: 'poco', txt: '⚠️ Coincidís poco (' + m.min + ' min) · ' + cuantos(m.quien) +
+      (c.otra ? ' · ' + cuantos(c.otra.quien) + ': ' + c.otra.desde + '–' + c.otra.hasta : '') + falta };
+  return { hora, cls: 'ok', txt: '👥 ' + cuantos(m.quien).replace(/^./, x => x.toUpperCase()) + falta };
+}
+// F86: lo de arriba en la tarjeta: «19:30–20:30 · automática» o «automática · falta que digáis»
+function _evHoraAutoTexto(ev) {
+  const t = _evCoincTexto(ev);
+  return t && t.hora ? t.hora + ' · automática' : 'automática · falta que digáis';
+}
+// La hora «de verdad» de un evento: la suya, o, con hora automática, el
+// principio de cuando más coincidís (F86; la misma que guarda la base, E1b).
+function _evHoraEfectiva(ev) {
+  if (!_evLibre(ev)) return ev && ev.time ? String(ev.time).slice(0, 5) : null;
+  const c = _evCoincidencia(ev);
+  return c.mejor ? c.mejor.desde : null;
+}
+function _evOrden(a, b) { return (_evHoraEfectiva(a) || '99:99').localeCompare(_evHoraEfectiva(b) || '99:99'); }
+
+// La hora de cada uno, la barra, «juntos», la línea y mis tres botones.
+function _evHorasHtml(ev, dateStr) {
+  const c = _evCoincidencia(ev), myKey = _calMyKey();
+  const conBarras = c.fijos.length > 0;
+  let ini = 0, fin = 1;
+  if (conBarras) {   // de la primera hora en punto a la última, 2 horas como poco
+    ini = Math.floor(Math.min(...c.fijos.map(f => f.d)) / 60) * 60;
+    fin = Math.ceil(Math.max(...c.fijos.map(f => f.h)) / 60) * 60;
+    if (fin - ini < 120) fin = ini + 120;
+  }
+  const pct = m => ((m - ini) / (fin - ini) * 100).toFixed(2) + '%';
+  const barra = (a, b, cls) => `<i class="${cls}" style="left:${pct(a)};width:${((b - a) / (fin - ini) * 100).toFixed(2)}%"></i>`;
+  const mej = c.mejor && c.mejor.quien.length >= 2 ? c.mejor : null;
+  const filas = CAL_MEMBERS.map(m => {
+    const r = _calEvRespuesta(ev, m.key), h = _evHoras(ev, m.key);
+    let cls = 'none', txt = '—', bar = '';
+    if (r === 'yes' && h) { cls = 'yes'; txt = h.desde + '–' + h.hasta; bar = barra(_hmMin(h.desde), _hmMin(h.hasta), 'evh-b'); }
+    else if (r === 'yes') { cls = 'yes'; txt = 'se adapta'; if (mej) bar = barra(_hmMin(mej.desde), _hmMin(mej.hasta), 'evh-b evh-adapta'); }
+    else if (r === 'no') { cls = 'no'; txt = (_calEvRsvp[ev.id] || {})[m.key] ? 'no puede' : 'no puede ese día'; }
+    else if (r === 'pend') { cls = 'pend'; txt = 'puede ese día'; }
+    return `<div class="evh-fila${m.key === myKey ? ' mia' : ''}"><span class="evh-nom">${esc(m.name)}</span>` +
+      `<span class="evh-h ${cls}">${txt}</span>` + (conBarras ? `<span class="evh-pista">${bar}</span>` : '') + `</div>`;
+  }).join('');
+  let extra = '';
+  if (conBarras) {
+    if (mej) extra += `<div class="evh-fila evh-juntos"><span class="evh-nom">👥</span><span class="evh-h">juntos</span>` +
+      `<span class="evh-pista">${barra(_hmMin(mej.desde), _hmMin(mej.hasta), 'evh-b evh-j')}</span></div>`;
+    const paso = (fin - ini) > 360 ? 120 : 60, marcas = [];
+    for (let t = ini; t <= fin; t += paso)
+      marcas.push(`<span class="${t === ini ? 'pri' : t + paso > fin ? 'ult' : ''}" style="left:${pct(t)}">${t % 60 ? _minHm(t) : t / 60}</span>`);
+    extra += `<div class="evh-fila evh-eje"><span class="evh-nom"></span><span class="evh-h"></span><span class="evh-pista">${marcas.join('')}</span></div>`;
+  }
+  const ct = _evCoincTexto(ev, c);
+  const myR = (_calEvRsvp[ev.id] || {})[myKey], myH = _evHoras(ev, myKey);
+  let editor = '';
+  if (_calEvHorasEditando === ev.id) {
+    const pre = myH || c.mejor || { desde: '', hasta: '' };   // con lo que coincidís
+    editor = `<div class="evh-editor"><span>de</span><input type="time" step="900" id="evhDesde" value="${pre.desde}">` +
+      `<span>a</span><input type="time" step="900" id="evhHasta" value="${pre.hasta}">` +
+      `<button class="ev-att-btn yes active" onclick="calEvHorasGuardar('${ev.id}','${dateStr}')">Guardar</button>` +
+      `<button class="ev-att-btn" title="Cerrar" onclick="calEvHorasCerrar('${dateStr}')">✕</button>` +
+      `<div class="evh-err" id="evhErr"></div></div>`;
+  }
+  return `<div class="ev-block ev-block-att ev-horas"><div class="evh-filas">${filas}${extra}</div>` +
+    (ct ? `<div class="evh-coinc ${ct.cls}">${esc(ct.txt)}</div>` : '') +
+    `<div class="evh-acts">` +
+      `<button class="ev-att-btn yes ${myR === 'yes' && !myH ? 'active' : ''}" onclick="calEvAdapto('${ev.id}','${dateStr}')">✓ Voy · me adapto</button>` +
+      `<button class="ev-att-btn horas ${myR === 'yes' && myH ? 'active' : ''}" onclick="calEvHorasAbrir('${ev.id}','${dateStr}')">🕐 Mis horas</button>` +
+      `<button class="ev-att-btn no ${myR === 'no' ? 'active' : ''}" onclick="calEvRespond('${ev.id}','no','${dateStr}')">✗ No puedo</button>` +
+    `</div>${editor}</div>`;
+}
+// «✓ Voy · me adapto»: un toque. Otra vez (si ya me adaptaba): quitar la respuesta.
+async function calEvAdapto(eventId, dateStr) {
+  if (!_currentUser) return;
+  const myKey = _calMyKey(), me = CAL_MEMBERS.find(m => m.key === myKey);
+  if ((_calEvRsvp[eventId] || {})[myKey] === 'yes' && !(_calEvHoras[eventId] || {})[myKey])
+    return calEvRespond(eventId, 'yes', dateStr);
+  const { error } = await _sb.from('cal_event_rsvp').upsert({
+    event_id: eventId, member_key: myKey, member_name: me?.name || myKey,
+    status: 'yes', desde: null, hasta: null, updated_at: new Date().toISOString()
+  }, { onConflict: 'event_id,member_key' });
+  if (error) { alert('Error al guardar tu respuesta.'); return; }
+  (_calEvRsvp[eventId] = _calEvRsvp[eventId] || {})[myKey] = 'yes';
+  if (_calEvHoras[eventId]) delete _calEvHoras[eventId][myKey];
+  _calEvHorasEditando = null;
+  _calRenderPanelBody(dateStr);
+  _calRenderCell(dateStr);
+}
+function calEvHorasAbrir(eventId, dateStr) {
+  _calEvHorasEditando = _calEvHorasEditando === eventId ? null : eventId;
+  _calRenderPanelBody(dateStr);
+}
+function calEvHorasCerrar(dateStr) {
+  _calEvHorasEditando = null;
+  _calRenderPanelBody(dateStr);
+}
+async function calEvHorasGuardar(eventId, dateStr) {
+  if (!_currentUser) return;
+  const d = (document.getElementById('evhDesde') || {}).value || '';
+  const h = (document.getElementById('evhHasta') || {}).value || '';
+  const err = document.getElementById('evhErr');
+  if (!d || !h) { if (err) err.textContent = 'Pon de qué hora a qué hora.'; return; }
+  if (_hmMin(h) <= _hmMin(d)) { if (err) err.textContent = '«a» tiene que ser después de «de».'; return; }
+  const myKey = _calMyKey(), me = CAL_MEMBERS.find(m => m.key === myKey);
+  const { error } = await _sb.from('cal_event_rsvp').upsert({
+    event_id: eventId, member_key: myKey, member_name: me?.name || myKey,
+    status: 'yes', desde: d.slice(0, 5), hasta: h.slice(0, 5), updated_at: new Date().toISOString()
+  }, { onConflict: 'event_id,member_key' });
+  if (error) { if (err) err.textContent = 'No se pudo guardar. Prueba otra vez.'; return; }
+  (_calEvRsvp[eventId] = _calEvRsvp[eventId] || {})[myKey] = 'yes';
+  (_calEvHoras[eventId] = _calEvHoras[eventId] || {})[myKey] = { desde: d.slice(0, 5), hasta: h.slice(0, 5) };
+  _calEvHorasEditando = null;
+  _calRenderPanelBody(dateStr);
+  _calRenderCell(dateStr);
+}
+
 // F68: ¿ha empezado ya este evento? Lo que dice si sus canciones son un PLAN
 // o ya cuentan como TOCADAS. Antes de hoy, sí; después, no; hoy, desde su
 // hora (antes contaba desde las 00:00: un ensayo a las 19:00 ya salía
@@ -22986,9 +23229,12 @@ function _evEmpezado(ev, ahora) {
   if (!ev || !ev.date) return false;
   const d = ahora || new Date(), hoy = _dateStr(d);
   if (ev.date !== hoy) return ev.date < hoy;
-  if (!ev.time) return true;
+  // F85/F86: con hora automática, empieza a esa hora (cuando más coincidís);
+  // si nadie ha puesto horas, no «empieza» hasta que se acaba el día.
+  const t = _evLibre(ev) ? _evHoraEfectiva(ev) : ev.time;
+  if (!t) return !_evLibre(ev);
   const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-  return String(ev.time).slice(0, 5) <= hm;
+  return String(t).slice(0, 5) <= hm;
 }
 </script>
 
@@ -23921,7 +24167,11 @@ function calShareEventGroup(eventId) {
     const dt = new Date(ev.date + 'T12:00:00');
     const [y, mo, d] = ev.date.split('-');
     dateLine = `📅 ${dayNames[dt.getDay()]} ${d}/${mo}/${y}`;
-    if (ev.time) dateLine += ` · 🕐 ${ev.time.slice(0,5)}`;
+    if (_evLibre(ev)) {   // F85
+      const _ct = _evCoincTexto(ev);   // F86
+      dateLine += _ct && _ct.hora ? ` · 🕐 ${_ct.hora} (automática)` + (_ct.txt ? '\n' + _ct.txt : '')
+                                  : ' · 🕐 hora automática: decid la vuestra en la app';
+    } else if (ev.time) dateLine += ` · 🕐 ${ev.time.slice(0,5)}`;
     dateLine += '\n';
   }
 
