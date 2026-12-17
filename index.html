@@ -5693,7 +5693,8 @@ async function bandLoadFromDB(bandId) {
     // Miembros: reemplazar contenido EN SITIO (CAL_MEMBERS referencia este array)
     if (mi.data && mi.data.length) {
       BAND.members.length = 0;
-      mi.data.forEach(m => BAND.members.push({ id: m.id, key: m.key, name: m.nombre, role: m.rol, initials: m.initials }));   // F48: + id
+      mi.data.forEach(m => BAND.members.push({ id: m.id, key: m.key, name: m.nombre, role: m.rol, initials: m.initials,   // F48: + id
+                                               userId: m.user_id || null }));   // F87: + cuenta
     }
 
     // Reconstruir mapas derivados
@@ -6567,8 +6568,13 @@ async function loadSongPlays() {
   _songPlays = {};
   if (!BAND.id) return;
   let { data, error } = await _sb.from('song_plays')
-    .select('song_id, veces, cal_events(date, type, time)')   // F68: y la hora
+    .select('song_id, veces, cal_events(id, date, type, time, hora_libre)')   // F87: y si es automática
     .eq('banda_id', BAND.id);
+  if (error) {   // F87: base sin E1 (sin hora_libre): como en F68
+    ({ data, error } = await _sb.from('song_plays')
+      .select('song_id, veces, cal_events(date, type, time)')
+      .eq('banda_id', BAND.id));
+  }
   if (error) {   // F68: si la hora diera guerra, la regla de antes (por día)
     ({ data, error } = await _sb.from('song_plays')
       .select('song_id, veces, cal_events(date, type)')
@@ -7926,7 +7932,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261216.2";
+const APP_VERSION = "20261217.2";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -8463,9 +8469,25 @@ function render(scrollTargetId) {
       e.stopPropagation();            // no plegar la seccion
       _asaSaltarAudio(sec.id);        // F33: con el audio sonando, ir aqui
     });
+    // F88: ¿el arrastre viene de un dedo? (pasivo: el toque corto sigue siendo «clic»)
+    let _asaDedo = 0;
+    secHandle.addEventListener("touchstart", () => { _asaDedo = Date.now(); }, { passive: true });
     secHandle.addEventListener("dragstart", e => {
       _drag = { type: "section", fromIdx: si };
       e.dataTransfer.effectAllowed = "move";
+
+      // F88 · Con el dedo (iPhone, iPad, Android): la foto es la cabecera DE
+      // VERDAD, que está en pantalla. La copia fuera de pantalla de abajo,
+      // quitada al instante, en el iPhone dejaba el arrastre sin foto y lo
+      // soltaba («parpadea y no hace nada»).
+      if (Date.now() - _asaDedo < 4000) {
+        const r = hdr.getBoundingClientRect();
+        const ox = Math.min(Math.max((e.clientX || 0) - r.left, 0), Math.max(r.width - 1, 0));
+        const oy = Math.min(Math.max((e.clientY || 0) - r.top, 0), Math.max(r.height - 1, 0));
+        try { e.dataTransfer.setDragImage(hdr, ox, oy); } catch (_) {}
+        setTimeout(() => block.classList.add("dragging"), 60);   // después de la foto
+        return;
+      }
 
       // ── Drag image: solo el header + primeras filas, con fade inferior ──
       const ghost = document.createElement("div");
@@ -14912,7 +14934,7 @@ function deFixModalHeight() {
 
 // Keep height correct if browser chrome resizes (scroll, orientation change)
 window.addEventListener('resize', () => {
-  if (document.getElementById('drumEditorOverlay').classList.contains('open')) {
+  if (document.getElementById('drumEditorOverlay')?.classList.contains('open')) {   // F87: aún puede no existir
     deFixModalHeight();
   }
 });
@@ -22682,10 +22704,15 @@ function _calRenderCell(dateStr) {
 }
 
 // Returns the member key for the logged-in user
+// F87: primero por cuenta (user_id): en otra banda tu clave puede no ser tu
+// nombre de usuario. Si no hay cuenta enlazada, por nombre, como siempre.
 function _calMyKey() {
+  const uid = _currentUser && _currentUser.id;
+  const mio = uid && CAL_MEMBERS.find(m => m.userId && m.userId === uid);
+  if (mio) return mio.key;
   const me = (currentUserName()).toLowerCase().trim();
   const m = CAL_MEMBERS.find(m => m.key === me) ||
-            CAL_MEMBERS.find(m => m.name.toLowerCase() === me);
+            CAL_MEMBERS.find(m => (m.name || '').toLowerCase() === me);
   return m?.key || me;
 }
 
@@ -22822,13 +22849,13 @@ async function calSaveEvent() {
   const payload = {
     type, title, date, time, venue, notes,
     setlist_id: setlistId,
-    created_by: currentUserName(),
     hora_libre: libre,   // F85
   };
 
+  // F87: el creador, solo al crear (editar no te hace dueño del evento)
   const _guardar = () => id
     ? _sb.from('cal_events').update(payload).eq('id', id)
-    : _sb.from('cal_events').insert(bandPayload(Object.assign({ created_at: new Date().toISOString() }, payload)));
+    : _sb.from('cal_events').insert(bandPayload(Object.assign({ created_at: new Date().toISOString(), created_by: currentUserName() }, payload)));
   let { error } = await _guardar();
   // F85: si la base aún no sabe de «sin hora fija» (sin E1), como antes
   if (error && /hora_libre/.test(error.message || '')) { delete payload.hora_libre; ({ error } = await _guardar()); }
@@ -23231,7 +23258,9 @@ function _evEmpezado(ev, ahora) {
   if (ev.date !== hoy) return ev.date < hoy;
   // F85/F86: con hora automática, empieza a esa hora (cuando más coincidís);
   // si nadie ha puesto horas, no «empieza» hasta que se acaba el día.
-  const t = _evLibre(ev) ? _evHoraEfectiva(ev) : ev.time;
+  // F87: si la app no tiene las respuestas de ese evento (las tocadas, sin
+  // abrir el calendario), vale la hora que guarda la base (E1b).
+  const t = _evLibre(ev) ? (ev.id && _calEvRsvp[ev.id] ? _evHoraEfectiva(ev) : (ev.time ? String(ev.time).slice(0, 5) : null)) : ev.time;
   if (!t) return !_evLibre(ev);
   const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   return String(t).slice(0, 5) <= hm;
