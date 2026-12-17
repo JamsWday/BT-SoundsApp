@@ -1200,6 +1200,12 @@ input, textarea, select, [contenteditable="true"] {
 /* ── DRAG STATES ── */
 .section-block.dragging { opacity: 0.35; }
 .row-wrap.dragging { opacity: 0.35; }
+/* F89 · arrastrar con el dedo: desde el ⠿ no hay scroll; la foto, bajo el dedo */
+.section-header .drag-handle, .row-wrap .drag-handle { touch-action: none; }
+.dedo-foto { position: fixed !important; left: 0; top: 0; margin: 0 !important; z-index: 99999;
+  pointer-events: none; max-height: 160px; overflow: hidden; opacity: 0.9;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0,0,0,0.5); will-change: transform; }
 .row-wrap.drag-over-top { border-top: 2px solid var(--green) !important; margin-top: -1px; }
 .row-wrap.drag-over-bottom { border-bottom: 2px solid var(--green) !important; margin-bottom: -1px; }
 
@@ -7932,7 +7938,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261217.2";
+const APP_VERSION = "20261217.3";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -8395,6 +8401,98 @@ document.addEventListener("drop", () => {
 });
 
 // ═══════════════════════════════════════════════
+// F89 · ARRASTRAR CON EL DEDO (Editar: secciones y líneas)
+// El iPhone no arranca el arrastre nativo desde un ⠿ pequeño: gesto propio.
+// No suelta nada por su cuenta: manda los mismos avisos que el ratón
+// (dragover / dragleave / drop / dragend) a lo que hay bajo el dedo, y la
+// app hace lo de siempre. o = { foto(), fuente(), empezar(), seccion }
+// ═══════════════════════════════════════════════
+let _dedo = null;
+function _dedoArrastre(asa, o) {
+  let x0 = 0, y0 = 0, activo = false;
+  // Con ratón, arrastre nativo de siempre; con el dedo, este gesto.
+  asa.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') asa.draggable = true; });
+  asa.addEventListener('touchstart', e => {
+    asa.draggable = false;
+    activo = false;
+    if (e.touches.length !== 1 || _dedo) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+  }, { passive: true });   // pasivo: un toque corto sigue siendo un clic (F33)
+  asa.addEventListener('touchmove', e => {
+    if (e.touches.length !== 1) { if (activo) { activo = false; _dedoFin(true); } return; }
+    if (e.cancelable) e.preventDefault();   // desde el ⠿, el dedo no hace scroll
+    const t = e.touches[0];
+    if (!activo) {
+      if (Math.hypot(t.clientX - x0, t.clientY - y0) < 6) return;
+      activo = true;
+      _dedoEmpezar(asa, o, x0, y0);
+    }
+    if (_dedo) { _dedo.x = t.clientX; _dedo.y = t.clientY; }
+  }, { passive: false });
+  asa.addEventListener('touchend', e => {
+    if (!activo) return;
+    activo = false;
+    if (e.cancelable) e.preventDefault();   // que soltar no cuente como clic
+    _dedoFin(false);
+  });
+  asa.addEventListener('touchcancel', () => { if (activo) { activo = false; _dedoFin(true); } });
+}
+function _dedoEmpezar(asa, o, x, y) {
+  o.empezar();                                   // pone _drag, como el dragstart
+  const src = o.foto(), r = src.getBoundingClientRect();
+  const g = src.cloneNode(true);
+  const ori = src.querySelectorAll('input, textarea'), cop = g.querySelectorAll('input, textarea');
+  ori.forEach((el, i) => { if (cop[i]) cop[i].value = el.value; });   // el nombre, que no viaja en el clon
+  g.removeAttribute('id'); g.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+  g.classList.remove('dragging', 'drag-over-top', 'drag-over-bottom');
+  g.classList.add('dedo-foto');
+  const ox = Math.min(Math.max(x - r.left, 0), r.width), oy = Math.min(Math.max(y - r.top, 0), Math.min(r.height, 160));
+  g.style.width = r.width + 'px';
+  g.style.transformOrigin = ox + 'px ' + oy + 'px';
+  document.body.appendChild(g);
+  o.fuente().classList.add('dragging');
+  _dedo = { asa, o, g, ox, oy, x, y, sobre: null, raf: 0 };
+  _dedoPaso();
+}
+function _dedoObjetivo(d) {
+  if (d.o.seccion) {                            // el hueco entre secciones más cercano
+    let mejor = null, dist = Infinity;
+    document.querySelectorAll('#chart .section-insert').forEach(z => {
+      if (z.offsetParent === null) return;
+      const r = z.getBoundingClientRect(), dd = Math.abs(r.top + r.height / 2 - d.y);
+      if (dd < dist) { dist = dd; mejor = z; }
+    });
+    return mejor;
+  }
+  return document.elementFromPoint(d.x, d.y);   // la foto no estorba: pointer-events none
+}
+function _dedoPaso() {
+  const d = _dedo;
+  if (!d) return;
+  d.g.style.transform = `translate(${d.x - d.ox}px, ${d.y - d.oy}px) scale(.6)`;
+  const el = _dedoObjetivo(d);
+  if (d.sobre && d.sobre !== el)
+    d.sobre.dispatchEvent(new MouseEvent('dragleave', { bubbles: true, clientX: d.x, clientY: d.y, relatedTarget: el }));
+  if (el) el.dispatchEvent(new MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: d.x, clientY: d.y }));
+  d.sobre = el;
+  d.raf = requestAnimationFrame(_dedoPaso);     // cada fotograma: también si la pantalla se desplaza sola
+}
+function _dedoFin(cancelar) {
+  const d = _dedo;
+  if (!d) return;
+  _dedo = null;
+  cancelAnimationFrame(d.raf);
+  d.g.remove();
+  if (!cancelar && d.sobre && d.sobre.isConnected)
+    d.sobre.dispatchEvent(new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: d.x, clientY: d.y }));
+  d.asa.dispatchEvent(new MouseEvent('dragend', { bubbles: true }));   // limpia como al soltar con ratón
+  document.querySelectorAll('.section-insert.drag-over').forEach(z => z.classList.remove('drag-over'));
+  document.querySelectorAll('.section-block.dragging, .row-wrap.dragging').forEach(b => b.classList.remove('dragging'));
+  if (_dragScrollRAF) { cancelAnimationFrame(_dragScrollRAF); _dragScrollRAF = null; }
+  _drag = null;
+}
+
+// ═══════════════════════════════════════════════
 // RENDER
 // ═══════════════════════════════════════════════
 function render(scrollTargetId) {
@@ -8469,25 +8567,9 @@ function render(scrollTargetId) {
       e.stopPropagation();            // no plegar la seccion
       _asaSaltarAudio(sec.id);        // F33: con el audio sonando, ir aqui
     });
-    // F88: ¿el arrastre viene de un dedo? (pasivo: el toque corto sigue siendo «clic»)
-    let _asaDedo = 0;
-    secHandle.addEventListener("touchstart", () => { _asaDedo = Date.now(); }, { passive: true });
     secHandle.addEventListener("dragstart", e => {
       _drag = { type: "section", fromIdx: si };
       e.dataTransfer.effectAllowed = "move";
-
-      // F88 · Con el dedo (iPhone, iPad, Android): la foto es la cabecera DE
-      // VERDAD, que está en pantalla. La copia fuera de pantalla de abajo,
-      // quitada al instante, en el iPhone dejaba el arrastre sin foto y lo
-      // soltaba («parpadea y no hace nada»).
-      if (Date.now() - _asaDedo < 4000) {
-        const r = hdr.getBoundingClientRect();
-        const ox = Math.min(Math.max((e.clientX || 0) - r.left, 0), Math.max(r.width - 1, 0));
-        const oy = Math.min(Math.max((e.clientY || 0) - r.top, 0), Math.max(r.height - 1, 0));
-        try { e.dataTransfer.setDragImage(hdr, ox, oy); } catch (_) {}
-        setTimeout(() => block.classList.add("dragging"), 60);   // después de la foto
-        return;
-      }
 
       // ── Drag image: solo el header + primeras filas, con fade inferior ──
       const ghost = document.createElement("div");
@@ -8528,6 +8610,10 @@ function render(scrollTargetId) {
     secHandle.addEventListener("dragend", () => {
       block.classList.remove("dragging");
       _drag = null;
+    });
+    _dedoArrastre(secHandle, {   // F89: con el dedo
+      seccion: true, foto: () => hdr, fuente: () => block,
+      empezar: () => { _drag = { type: "section", fromIdx: si }; }
     });
 
     const nameIn = document.createElement("input");
@@ -8879,6 +8965,10 @@ function render(scrollTargetId) {
         );
         document.querySelectorAll(".drag-over-fin").forEach(b => b.classList.remove("drag-over-fin"));
         _drag = null;
+      });
+      _dedoArrastre(rowHandle, {   // F89: con el dedo
+        seccion: false, foto: () => rowWrap, fuente: () => rowWrap,
+        empezar: () => { _drag = { type: "row", secId: sec.id, fromRowIdx: ri }; }
       });
       barLine.appendChild(rowHandle);
 
