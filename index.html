@@ -7938,7 +7938,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261217.3";
+const APP_VERSION = "20261217.4";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -8437,9 +8437,9 @@ function _dedoArrastre(asa, o) {
   });
   asa.addEventListener('touchcancel', () => { if (activo) { activo = false; _dedoFin(true); } });
 }
-function _dedoEmpezar(asa, o, x, y) {
-  o.empezar();                                   // pone _drag, como el dragstart
-  const src = o.foto(), r = src.getBoundingClientRect();
+// F90: la foto bajo el dedo, pieza común (Editar y editor de batería)
+function _dedoFoto(src, x, y) {
+  const r = src.getBoundingClientRect();
   const g = src.cloneNode(true);
   const ori = src.querySelectorAll('input, textarea'), cop = g.querySelectorAll('input, textarea');
   ori.forEach((el, i) => { if (cop[i]) cop[i].value = el.value; });   // el nombre, que no viaja en el clon
@@ -8450,8 +8450,18 @@ function _dedoEmpezar(asa, o, x, y) {
   g.style.width = r.width + 'px';
   g.style.transformOrigin = ox + 'px ' + oy + 'px';
   document.body.appendChild(g);
+  const f = { g, ox, oy };
+  _dedoFotoMover(f, x, y);
+  return f;
+}
+function _dedoFotoMover(f, x, y) {
+  f.g.style.transform = `translate(${x - f.ox}px, ${y - f.oy}px) scale(.6)`;
+}
+function _dedoEmpezar(asa, o, x, y) {
+  o.empezar();                                   // pone _drag, como el dragstart
+  const f = _dedoFoto(o.foto(), x, y);
   o.fuente().classList.add('dragging');
-  _dedo = { asa, o, g, ox, oy, x, y, sobre: null, raf: 0 };
+  _dedo = { asa, o, f, g: f.g, x, y, sobre: null, raf: 0 };
   _dedoPaso();
 }
 function _dedoObjetivo(d) {
@@ -8469,7 +8479,7 @@ function _dedoObjetivo(d) {
 function _dedoPaso() {
   const d = _dedo;
   if (!d) return;
-  d.g.style.transform = `translate(${d.x - d.ox}px, ${d.y - d.oy}px) scale(.6)`;
+  _dedoFotoMover(d.f, d.x, d.y);
   const el = _dedoObjetivo(d);
   if (d.sobre && d.sobre !== el)
     d.sobre.dispatchEvent(new MouseEvent('dragleave', { bubbles: true, clientX: d.x, clientY: d.y, relatedTarget: el }));
@@ -15370,6 +15380,7 @@ function _deTouchDragOver(y) {
 
 function _deTouchDrop(cancel) {
   _deClearDropMarks();
+  document.querySelectorAll('.dedo-foto').forEach(g => g.remove());   // F90
   if (!_deDrag) return;
   const { fromIdx, to } = _deDrag;
   _deDrag = null;
@@ -15549,13 +15560,22 @@ function deRenderGrid() {
     // indicador de destino y auto-scroll en los bordes.
     handle.addEventListener('touchstart', e => {
       e.preventDefault();
-      _deDrag = { fromIdx: bi, to: null };
+      const t = e.touches[0];
+      _deDrag = { fromIdx: bi, to: null, x0: t.clientX, y0: t.clientY, foto: null };
       card.classList.add('dragging');
     }, { passive: false });
     handle.addEventListener('touchmove', e => {
       if (!_deDrag) return;
       e.preventDefault();
-      _deTouchDragOver(e.touches[0].clientY);
+      const t = e.touches[0];
+      // F90: el compás en pequeño bajo el dedo (al moverse; un toque no parpadea)
+      if (!_deDrag.foto && Math.hypot(t.clientX - _deDrag.x0, t.clientY - _deDrag.y0) >= 6) {
+        card.classList.remove('dragging');
+        _deDrag.foto = _dedoFoto(card, _deDrag.x0, _deDrag.y0);
+        card.classList.add('dragging');
+      }
+      if (_deDrag.foto) _dedoFotoMover(_deDrag.foto, t.clientX, t.clientY);
+      _deTouchDragOver(t.clientY);
     }, { passive: false });
     handle.addEventListener('touchend', () => _deTouchDrop());
     handle.addEventListener('touchcancel', () => _deTouchDrop(true));
