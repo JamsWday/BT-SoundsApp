@@ -7369,6 +7369,8 @@ async function saveSongCloud() {
   };
 
   if (_currentSongId) {
+    // F91: el título con que estaba guardada (para sus enlaces del muro)
+    const tituloAntes = (_nubeBase && _nubeBase.data && _nubeBase.data.title) || null;
     // F74: sin machacar lo que otro haya guardado desde que la abriste
     const r = await _guardarCancion(columnas);
     if (r.cancelado) { setCloudStatus(""); return 'cancelado'; }
@@ -7380,6 +7382,11 @@ async function saveSongCloud() {
     _fotoPoner(_fotoDe(r.enviado));   // F55: lo guardado es lo que se envió (tuyo o juntado)
     setCloudStatus("saved", r.juntado ? "✓ Guardado y juntado" : "✓ Guardado");
     setTimeout(() => setCloudStatus(""), 3000);
+    // F91: ¿otro título? sus enlaces del muro le siguen (sin frenar el guardado)
+    if (!_versionsParentId && tituloAntes && r.enviado && r.enviado.title) {
+      window._muroRenombrando = _muroRenombrarCancion(_currentSongId, tituloAntes, r.enviado.title)
+        .catch(e => { console.warn('F91 muro:', e); return 0; });
+    }
     return true;
   }
 
@@ -7938,7 +7945,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261217.4";
+const APP_VERSION = "20261219.1";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -21797,6 +21804,47 @@ function _muroHighlight(texto) {
 
 // Abrir la canción mencionada (Modo Tocar). El Router deja volver al muro.
 function muroOpenSong(id) { openSong(id, true); }
+
+// ══════ F91 · RENOMBRAR UNA CANCIÓN: SUS #ENLACES# DEL MURO LE SIGUEN ══════
+// El muro guarda «#Título#» en el texto y lo enlaza por el título al pintarlo
+// (_muroHighlight). Al guardar una canción principal con otro título, se
+// cambian sus menciones (mensajes y respuestas). Misma regla que al pintar.
+function _muroCambiarMencion(texto, viejo, nuevo) {
+  const v = _cfgNorm(viejo);
+  return (texto || '').replace(/#([^#\n]{1,80})#/g, (full, t) => _cfgNorm(t) === v ? '#' + nuevo + '#' : full);
+}
+async function _muroRenombrarCancion(idCancion, viejo, nuevo) {
+  viejo = (viejo || '').trim(); nuevo = (nuevo || '').trim();
+  if (!BAND.id || !viejo || !nuevo || _cfgNorm(viejo) === _cfgNorm(nuevo)) return 0;
+  if (/[#\n]/.test(nuevo) || nuevo.length > 80) return 0;   // no cabría en una #mención#
+  // Si otra canción principal sigue llamándose así, esas menciones son suyas
+  const { data: otras, error: e0 } = await bandFilter(
+    _sb.from('Canciones').select('id,titulo').is('parent_id', null)
+  );
+  if (e0) return 0;
+  if ((otras || []).some(c => String(c.id) !== String(idCancion) && _cfgNorm(c.titulo) === _cfgNorm(viejo))) return 0;
+  const { data, error } = await _sb.from('banda_muro')
+    .select('id, texto, respuestas').eq('banda_id', BAND.id);
+  if (error || !data) return 0;
+  let n = 0;
+  for (const m of data) {
+    const cambios = {};
+    const t = _muroCambiarMencion(m.texto, viejo, nuevo);
+    if (t !== (m.texto || '')) cambios.texto = t;
+    let tocadas = false;
+    const reps = (Array.isArray(m.respuestas) ? m.respuestas : []).map(r => {
+      const tt = _muroCambiarMencion(r && r.texto, viejo, nuevo);
+      if (r && tt !== (r.texto || '')) { tocadas = true; return Object.assign({}, r, { texto: tt }); }
+      return r;
+    });
+    if (tocadas) cambios.respuestas = reps;
+    if (!Object.keys(cambios).length) continue;
+    const { error: e2 } = await _sb.from('banda_muro').update(cambios).eq('id', m.id);
+    if (!e2) n++;
+  }
+  (_muroSongs || []).forEach(c => { if (String(c.id) === String(idCancion)) c.titulo = nuevo; });
+  return n;
+}
 
 async function muroPost() {
   const inp = document.getElementById('muroInput');
