@@ -7945,7 +7945,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261219.1";
+const APP_VERSION = "20261219.2";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -21642,7 +21642,7 @@ function _muroTextoPlano(texto) {
     return '*' + mb.name + '*';   // sin emoji de instrumento: basta la negrita
   });
   out = out.replace(/#([^#\n]{1,80})#/g, (full, titulo) => {
-    const song = (_muroSongs || []).find(x => _cfgNorm(x.titulo) === _cfgNorm(titulo));
+    const song = (_muroSongs || []).find(x => _muroClave(x.titulo) === _muroClave(titulo));   // F92
     return song ? '🎵 _' + song.titulo + '_' : full;
   });
   return out;
@@ -21763,7 +21763,7 @@ function _muroMentionPick(i) {
     antes = ta.value.slice(0, pos).replace(/@([\wáéíóúñ]*)$/i, '@' + op.key + ' ');
   } else {
     // #Título de la canción# → cerrado con # para admitir espacios
-    antes = ta.value.slice(0, pos).replace(/#([\wáéíóúñ ]*)$/i, '#' + op.label + '# ');
+    antes = ta.value.slice(0, pos).replace(/#([\wáéíóúñ ]*)$/i, '#' + String(op.label).trim() + '# ');   // F92: sin espacios en los extremos
   }
   ta.value = antes + ta.value.slice(pos);
   document.getElementById(_mentionMenuId).classList.remove('open');
@@ -21795,7 +21795,7 @@ function _muroHighlight(texto) {
   });
   // #Título de la canción# → enlace si existe en la banda
   out = out.replace(/#([^#\n]{1,80})#/g, (full, titulo) => {
-    const song = (_muroSongs || []).find(x => _cfgNorm(x.titulo) === _cfgNorm(titulo));
+    const song = (_muroSongs || []).find(x => _muroClave(x.titulo) === _muroClave(titulo));   // F92
     if (!song) return full;
     return `<span class="muro-song" onclick="muroOpenSong('${song.id}')">🎵 ${esc(song.titulo)}</span>`;
   });
@@ -21809,20 +21809,25 @@ function muroOpenSong(id) { openSong(id, true); }
 // El muro guarda «#Título#» en el texto y lo enlaza por el título al pintarlo
 // (_muroHighlight). Al guardar una canción principal con otro título, se
 // cambian sus menciones (mensajes y respuestas). Misma regla que al pintar.
+// F92: la clave con que el muro compara títulos: mayúsculas, tildes, espacios
+// (extremos y dobles) y la variante de los emojis (❤️ / ❤) dan igual.
+function _muroClave(t) {
+  return _cfgNorm(t).replace(/[\uFE0E\uFE0F]/g, '').replace(/\s+/g, ' ').trim();
+}
 function _muroCambiarMencion(texto, viejo, nuevo) {
-  const v = _cfgNorm(viejo);
-  return (texto || '').replace(/#([^#\n]{1,80})#/g, (full, t) => _cfgNorm(t) === v ? '#' + nuevo + '#' : full);
+  const v = _muroClave(viejo);
+  return (texto || '').replace(/#([^#\n]{1,80})#/g, (full, t) => _muroClave(t) === v ? '#' + nuevo + '#' : full);
 }
 async function _muroRenombrarCancion(idCancion, viejo, nuevo) {
   viejo = (viejo || '').trim(); nuevo = (nuevo || '').trim();
-  if (!BAND.id || !viejo || !nuevo || _cfgNorm(viejo) === _cfgNorm(nuevo)) return 0;
+  if (!BAND.id || !viejo || !nuevo || _muroClave(viejo) === _muroClave(nuevo)) return 0;
   if (/[#\n]/.test(nuevo) || nuevo.length > 80) return 0;   // no cabría en una #mención#
   // Si otra canción principal sigue llamándose así, esas menciones son suyas
   const { data: otras, error: e0 } = await bandFilter(
     _sb.from('Canciones').select('id,titulo').is('parent_id', null)
   );
   if (e0) return 0;
-  if ((otras || []).some(c => String(c.id) !== String(idCancion) && _cfgNorm(c.titulo) === _cfgNorm(viejo))) return 0;
+  if ((otras || []).some(c => String(c.id) !== String(idCancion) && _muroClave(c.titulo) === _muroClave(viejo))) return 0;
   const { data, error } = await _sb.from('banda_muro')
     .select('id, texto, respuestas').eq('banda_id', BAND.id);
   if (error || !data) return 0;
