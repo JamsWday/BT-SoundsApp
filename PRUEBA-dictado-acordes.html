@@ -51,7 +51,7 @@
 </head>
 <body>
 <h1>🎤 Prueba · dictado de acordes</h1>
-<div class="sub">Experimento suelto para ver si el móvil entiende bien los acordes (no toca la app ni la base) · v1 · 20/12</div>
+<div class="sub">Experimento suelto para ver si el móvil entiende bien los acordes (no toca la app ni la base) · v4 · 20/12</div>
 
 <button id="mic">🎤 Escuchar</button>
 <div id="estado"></div>
@@ -80,8 +80,10 @@
   <div class="fila">
     <button class="peq" id="sonido">▶ Sonido de prueba</button>
     <button class="peq" id="copiar">📋 Copiar el registro</button>
+    <button class="peq" id="compartir" style="display:none">📤 Mandar el registro</button>
   </div>
-  <div class="ayuda" style="margin-top:8px">El «sonido de prueba» es para ver si, después de sonar un audio (como en la app), el micro sigue entendiendo: en el iPhone a veces se queda sordo.</div>
+  <textarea id="registroCopia" readonly style="display:none;margin-top:8px;min-height:120px;font-size:.72rem"></textarea>
+  <div class="ayuda" style="margin-top:8px">El «sonido de prueba» para el micro, suena un pitido (como un audio de la app) y vuelve a escuchar: así se ve si después el micro sigue entendiendo. En el iPhone a veces se queda sordo.</div>
   <details style="margin-top:10px">
     <summary>Escribirlo en vez de decirlo</summary>
     <textarea id="texto" placeholder="nueva sección puente, línea de Marco, La, Sol menor"></textarea>
@@ -93,7 +95,7 @@
   <details>
     <summary>Qué entiende</summary>
     <div class="ayuda">
-      <p><b>Acordes:</b> Do, Re, Mi, Fa, Sol, La, Si · con <b>sostenido</b> o <b>bemol</b> · y <b>menor</b>, <b>séptima</b> (o «siete»), <b>menor séptima</b>, <b>mayor séptima</b>, <b>disminuido</b>, <b>semidisminuido</b>, <b>aumentado</b>, <b>sus dos / sus cuatro</b>, <b>sexta</b>, <b>novena</b> · y «<b>con bajo en</b> Sol» (barra). Cada acorde va a un compás y pasa al siguiente.</p>
+      <p><b>Acordes:</b> Do, Re, Mi, Fa, Sol, La, Si · con <b>sostenido</b> o <b>bemol</b> · y <b>menor</b>, <b>séptima</b> (o «siete»), <b>menor séptima</b> (o «séptima menor»), <b>mayor séptima</b>, «<b>con séptima</b>», <b>disminuido</b>, <b>semidisminuido</b>, <b>aumentado</b>, <b>sus dos / sus cuatro</b>, <b>sexta</b>, <b>novena</b> · y «<b>con bajo en</b> Sol» (barra). Cada acorde va a un compás y pasa al siguiente.</p>
       <p><b>Órdenes:</b> «<b>igual</b>» (repite el anterior) · «<b>silencio</b>» (compás sin acorde) · «<b>atrás</b>» · «<b>borra</b>» (quita el último) · «<b>nueva sección</b> Puente» · «<b>línea de</b> Marco» (o guitarra, bajo…).</p>
       <p>Palabras de relleno que no molestan: siguiente, luego, después, primero, y, el, acorde, compás…</p>
     </div>
@@ -120,6 +122,9 @@ const CALIDADES = [
   ['menor septima mayor', 'm(maj7)'],
   ['mayor septima', 'maj7'], ['septima mayor', 'maj7'], ['maj 7', 'maj7'], ['maj7', 'maj7'],
   ['menor septima', 'm7'], ['menor siete', 'm7'], ['menor 7', 'm7'], ['m7', 'm7'],
+  // v3 (Sergito, 20/12): «La séptima menor» = Am7; y «con séptima»
+  ['septima menor', 'm7'], ['siete menor', 'm7'], ['7 menor', 'm7'], ['menor con septima', 'm7'],
+  ['con septima mayor', 'maj7'], ['con septima', '7'],
   ['menor sexta', 'm6'], ['menor seis', 'm6'], ['menor 6', 'm6'],
   ['menor novena', 'm9'], ['menor nueve', 'm9'], ['menor 9', 'm9'],
   ['semidisminuido', 'm7b5'], ['semi disminuido', 'm7b5'],
@@ -279,8 +284,18 @@ function procesarFinal(alternativas, deVoz) {
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, escuchando = false, resultados = 0;
 function estado(t, mal) { $('estado').textContent = t; $('estado').className = mal ? 'mal' : ''; }
+// ¿Desde dónde se ha abierto? Desde un fichero (Descargas) o desde el visor de
+// otra app, el navegador no deja usar el micro ni pregunta.
+const DESDE_FICHERO = !/^https?:$/.test(location.protocol);
+const UA = navigator.userAgent;
+const VISOR_DE_APP = /iPhone|iPad/.test(UA) && !/Safari\//.test(UA);   // abierta dentro de otra app (no Safari)
+const AVISO_SITIO = DESDE_FICHERO
+  ? 'Está abierta desde un fichero (' + location.protocol + '//). Así el navegador no deja usar el micro ni te pregunta: súbela donde subes la app y ábrela desde su dirección https.'
+  : VISOR_DE_APP
+  ? 'Parece abierta dentro de otra app (no en Safari). Ábrela en Safari: botón compartir › «Abrir en Safari».'
+  : '';
 const ERRORES = {
-  'not-allowed': 'No hay permiso para el micrófono. Revisa los permisos del navegador para esta página.',
+  'not-allowed': AVISO_SITIO || 'No hay permiso para el micrófono. En Chrome: el icono a la izquierda de la dirección › Micrófono › Permitir. En Safari del iPhone: «aA» › Ajustes del sitio web › Micrófono › Permitir (o Ajustes › Apps › Safari › Micrófono › Preguntar).',
   'service-not-allowed': 'El sistema no deja usar el reconocimiento de voz. En el iPhone, puede que haga falta tener activado el Dictado (Ajustes › General › Teclado).',
   'no-speech': 'No he oído nada. Prueba otra vez, más cerca.',
   'audio-capture': 'No encuentro el micrófono.',
@@ -324,6 +339,7 @@ function parar() {
 }
 $('mic').onclick = () => escuchando ? parar() : empezar();
 if (!SR) { $('mic').disabled = true; estado('Este navegador no tiene reconocimiento de voz. Puedes probar escribiendo, abajo.', true); }
+else if (AVISO_SITIO) estado('⚠️ ' + AVISO_SITIO, true);
 
 // Sonido de prueba: un pitido de 0,6 s por un <audio>, como suenan los audios en la app
 $('sonido').onclick = () => {
@@ -333,15 +349,30 @@ $('sonido').onclick = () => {
   v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
   for (let k = 0; k < n; k++) v.setInt16(44 + k * 2, Math.sin(2 * Math.PI * 440 * k / sr) * 9000 * Math.min(1, (n - k) / 2000), true);
   const a = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })));
-  a.play().then(() => apuntar('▶ sonó el audio de prueba (resultados hasta ahora: ' + resultados + ')')).catch(e => apuntar('▶ el audio no sonó: ' + e.message));
+  const seguir = escuchando;
+  if (seguir) parar();                       // con el micro abierto, el iPhone no deja sonar (o suena por el auricular)
+  let sono = false;
+  a.onplaying = () => { sono = true; };
+  a.onended = () => {
+    apuntar('▶ sonido de prueba: ' + (sono ? 'sonó' : '¿no sonó?') + ' (resultados hasta ahora: ' + resultados + ')' + (seguir ? ' · vuelvo a escuchar' : ''));
+    if (seguir) setTimeout(empezar, 300);
+  };
+  setTimeout(() => a.play().catch(e => { apuntar('▶ el audio no sonó: ' + e.message); if (seguir) setTimeout(empezar, 300); }), seguir ? 400 : 0);
 };
 $('limpiar').onclick = () => { compases = []; cursor = 0; estructura = []; pintarCompases(); $('entendido').innerHTML = ''; };
 $('probarTexto').onclick = () => { const t = $('texto').value.trim(); if (t) procesarFinal([t], false); };
+const textoRegistro = () => `Prueba dictado v4 · ${location.protocol} · ${navigator.userAgent}\n` + registro.join('\n');
 $('copiar').onclick = async () => {
-  const txt = `Prueba dictado v1 · ${navigator.userAgent}\n` + registro.join('\n');
-  try { await navigator.clipboard.writeText(txt); estado('Registro copiado: pégamelo en el chat 🙂'); }
-  catch (_) { estado('No he podido copiar: selecciona el registro a mano.', true); }
+  const txt = textoRegistro(), ta = $('registroCopia');
+  try { await navigator.clipboard.writeText(txt); estado('Registro copiado: pégamelo en el chat 🙂'); return; } catch (_) {}
+  ta.style.display = 'block'; ta.value = txt; ta.focus(); ta.select(); ta.setSelectionRange(0, txt.length);
+  let hecho = false; try { hecho = document.execCommand('copy'); } catch (_) {}
+  estado(hecho ? 'Registro copiado: pégamelo en el chat 🙂' : 'No me deja copiar solo: mantén pulsado el texto de abajo › Seleccionar todo › Copiar.', !hecho);
 };
+if (navigator.share) {
+  $('compartir').style.display = '';
+  $('compartir').onclick = () => navigator.share({ title: 'Prueba dictado', text: textoRegistro() }).catch(() => {});
+}
 pintarCompases();
 </script>
 </body>
