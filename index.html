@@ -4677,6 +4677,26 @@ body.readonly #btnCalibrate { display: inline-flex !important; }
     <button onclick="drumScoreClose()" title="Cerrar" style="font-family:var(--font-data);font-size:0.9rem;padding:5px 11px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--muted);cursor:pointer;">✕</button>
   </div>
   <div id="drumScoreBody" style="flex:1;overflow:auto;padding:14px 12px 60px;-webkit-overflow-scrolling:touch;touch-action:pan-y;"></div>
+  <!-- F93: player de la canción en el modo 🥁 (el mismo _spb que en el editor de batería) -->
+  <div id="dsAudioBar" style="display:none;background:var(--surface);border-top:1px solid var(--border);padding:8px 16px calc(8px + env(safe-area-inset-bottom));flex-direction:column;gap:6px;flex-shrink:0;">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <span style="font-family:var(--font-data);font-size:0.52rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;flex-shrink:0;">🎵 Canción</span>
+      <button class="spb-play" id="dsAudioPlayBtn" onclick="spbToggle()">▶</button>
+      <button class="spb-seek" onclick="spbSeek(-5)">−5s</button>
+      <button class="spb-seek" onclick="spbSeek(+5)">+5s</button>
+      <div class="spb-progress" onclick="spbClickProgress(event)" style="flex:1;">
+        <div class="spb-progress-fill" id="dsAudioFill"></div>
+      </div>
+      <span class="spb-time" id="dsAudioTime">0:00 / 0:00</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span class="spb-speed-label">Velocidad</span>
+      <input class="spb-speed-slider" type="range" min="50" max="130" value="100" step="5"
+        oninput="spbSetSpeed(this.value)" style="flex:1;max-width:120px;" />
+      <span class="spb-speed-val" id="dsAudioSpeedVal">100%</span>
+      <span class="spb-pitch-note">♪ tono conservado</span>
+    </div>
+  </div>
 </div>
 
 <div id="lyricsOverlay" style="display:none;position:fixed;inset:0;z-index:9600;background:var(--bg);flex-direction:column;height:100vh;height:100dvh;overflow:hidden;">
@@ -7945,7 +7965,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261219.2";
+const APP_VERSION = "20261223.3";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -12709,7 +12729,7 @@ document.getElementById("audioModal").addEventListener("click", e => {
 // Silenciar, no destruir: se pausa, asi no se pierde por donde ibas.
 // Y donde ya existe un camino de pausa (los toggle) se reutiliza, para
 // que la interfaz quede como si hubieras pulsado tu el boton.
-let _audioTurno    = null;    // clave de quien sueña ahora
+let _audioTurnos   = [];      // claves de quien suena ahora (F95: pueden ser dos, canción y batería)
 let _audioFrenando = false;   // un silenciador no puede reentrar aqui
 
 const _AUDIO_FUENTES = {
@@ -12741,18 +12761,25 @@ const _AUDIO_FUENTES = {
   },
 };
 
-// Pedir turno: silencia al que lo tenia y se queda con el.
+// F95: quien puede sonar a la vez. La canción y la batería, cada una con su
+// ▶: para escuchar solo una, se para la otra.
+const _AUDIO_JUNTAS = { cancion: ['bateria', 'partitura'], bateria: ['cancion'], partitura: ['cancion'] };
+
+// Pedir turno: silencia a los que lo tenian (menos a quien puede convivir).
 function audioTurno(clave) {
   if (_audioFrenando) return;
-  if (_audioTurno && _audioTurno !== clave) {
-    const callar = _AUDIO_FUENTES[_audioTurno];
+  const juntas = _AUDIO_JUNTAS[clave] || [], quedan = [];
+  _audioTurnos.forEach(k => {
+    if (k === clave) return;
+    if (juntas.includes(k)) { quedan.push(k); return; }
+    const callar = _AUDIO_FUENTES[k];
     if (typeof callar === 'function') {
       _audioFrenando = true;
       try { callar(); } catch (e) { console.warn('portero de audio:', e); }
       _audioFrenando = false;
     }
-  }
-  _audioTurno = clave;
+  });
+  _audioTurnos = quedan.concat(clave);
 }
 
 // Silenciar todo, sin excepcion. Para salir de una cancion, cerrar
@@ -12764,7 +12791,7 @@ function audioCallarTodo() {
     try { _AUDIO_FUENTES[k](); } catch (e) { console.warn('portero de audio:', e); }
   });
   _audioFrenando = false;
-  _audioTurno = null;
+  _audioTurnos = [];
 }
 
 const _spb = {
@@ -12803,6 +12830,11 @@ function _spbTick() {
   const deTime = document.getElementById('deAudioTime');
   if (deFill) deFill.style.width = pct + '%';
   if (deTime) deTime.textContent = timeStr;
+  // F93: y en el modo 🥁
+  const dsFill = document.getElementById('dsAudioFill');
+  const dsTime = document.getElementById('dsAudioTime');
+  if (dsFill) dsFill.style.width = pct + '%';
+  if (dsTime) dsTime.textContent = timeStr;
 
   if (!_spb.audio.paused) {
     _spb.rafId = requestAnimationFrame(_spbTick);
@@ -12811,7 +12843,7 @@ function _spbTick() {
 
 // Sincroniza el estado visual de todos los botones play
 function _spbSyncBtns(playing) {
-  ['spbPlayBtn', 'deAudioPlayBtn', 'sapPlayBtn'].forEach(id => {
+  ['spbPlayBtn', 'deAudioPlayBtn', 'dsAudioPlayBtn', 'sapPlayBtn'].forEach(id => {   // F93: + modo 🥁
     const btn = document.getElementById(id);
     if (!btn) return;
     btn.textContent = playing ? '⏸' : '▶';
@@ -12899,13 +12931,15 @@ function spbSetSpeed(val) {
   if (_spb.audio) _spb.audio.playbackRate = _spb.speed;
 
   // Actualizar labels en barra global y drum editor
-  ['spbSpeedVal', 'deAudioSpeedVal'].forEach(id => {
+  ['spbSpeedVal', 'deAudioSpeedVal', 'dsAudioSpeedVal'].forEach(id => {   // F93: + modo 🥁
     const el = document.getElementById(id);
     if (el) el.textContent = val + '%';
   });
   // Sync slider del drum editor si existe
   const deSlider = document.querySelector('#deAudioBar .spb-speed-slider');
   if (deSlider && deSlider.value !== String(val)) deSlider.value = val;
+  const dsSlider = document.querySelector('#dsAudioBar .spb-speed-slider');   // F93
+  if (dsSlider && dsSlider.value !== String(val)) dsSlider.value = val;
   // Sync slider global
   const gSlider = document.getElementById('spbSpeedSlider');
   if (gSlider && gSlider.value !== String(val)) gSlider.value = val;
@@ -12913,9 +12947,11 @@ function spbSetSpeed(val) {
   // Nota de tono — verde si ≤20% de diferencia, amarillo si más
   const note = document.getElementById('spbPitchNote');
   const deNote = document.querySelector('#deAudioBar .spb-pitch-note');
+  const dsNote = document.querySelector('#dsAudioBar .spb-pitch-note');   // F93
   const txt = Math.abs(_spb.speed - 1.0) > 0.25 ? '⚠ tono aprox.' : '♪ tono conservado';
   if (note) note.textContent = txt;
   if (deNote) deNote.textContent = txt;
+  if (dsNote) dsNote.textContent = txt;
 }
 
 // Activar / desactivar bucle de canción
@@ -12949,6 +12985,8 @@ function spbUpdateVisibility() {
 
   // deBar (dentro del drum editor) sigue igual
   if (deBar) deBar.style.display = hasAudio ? 'flex' : 'none';
+  const dsBar = document.getElementById('dsAudioBar');   // F93: y la del modo 🥁
+  if (dsBar) dsBar.style.display = hasAudio ? 'flex' : 'none';
   document.body.classList.toggle('has-song-player', hasAudio);
 
   if (!hasAudio) _spbDestroy();
@@ -17218,6 +17256,13 @@ function estructuraPinchSetup() {
 // ── Visor PARTITURA DE BATERÍA (capa del Router) ─────────────
 function drumScoreOpen() {
   _dspStop();
+  // F93: la barra de la canción, al día (si hay audio)
+  try {
+    const dsBar = document.getElementById('dsAudioBar');
+    if (dsBar) dsBar.style.display = (songData && songData.audio) ? 'flex' : 'none';
+    spbSetSpeed(Math.round((_spb.speed || 1) * 100));
+    if (_spb.audio) { if (_spb.audio.paused) _spbTick(); _spbSyncBtns(!_spb.audio.paused); }   // sonando: ya la mueve su bucle
+  } catch (e) { console.warn('F93 barra 🥁:', e); }
   _dsRows = [];
   _dsp.bpm = parseInt(songData?.bpm) || 90;
   const _bl = document.getElementById('drumScoreBpmLbl');
