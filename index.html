@@ -6171,6 +6171,8 @@ Accesible desde la canción y desde Modo Concierto (compite con el cifrado).
 Tresillos(3)/quintillos(5)/sextillos(6) por beat. bar.tuplets =
 { "<beat>": {div:N} } — solo se guardan excepciones. Lógica centralizada
 en deBarLayout()/deBaseStepsPerBeat()/deStepLabel() (grid, preview, audio).
+Cambiar clave, división o tresillos: SIEMPRE con deCambiarRejilla(bars, cambio)
+(F97): recoloca los golpes por el momento en que suenan, no por nº de casilla.
 
 ## Reforma "compás como tarjeta" (modelo v1)
 Cada compás es autónomo: id (deNewBarId, migración perezosa deBarsEnsureIds),
@@ -6399,6 +6401,8 @@ tres rutas de sonido + editor + preview (no una sola).
 
 ## Deshacer / rehacer
 _history se resetea al cargar cada canción (resetHistory()).
+Se llama a saveUndo() justo ANTES de cada cambio (F96). undo()/redo() apuntan
+primero lo que hay en pantalla: no hace falta guardar también después.
 
 ## ═══ MULTIBANDA ═══
 La app soporta varias bandas. Un usuario puede pertenecer a varias y
@@ -7059,11 +7063,19 @@ async function openSong(id, playMode = true) {
   }
 }
 
+// F98: la primera línea de una canción nueva. Con guit1 en la banda (BT), la de
+// siempre; si no, la primera parte que tenga (en un taller de batería, 🥁).
+function _filaDeEstreno() {
+  const vis = (BAND.instruments || []).filter(i => !i.oculta);
+  const p = vis.find(i => i.key === 'guit1') || vis[0], k = p ? p.key : 'guit1';
+  if (instEsLetra(k)) return { id: "r1", instrument: k, vozText: "", repeats: null, comment: "" };
+  return { id: "r1", instrument: k, bars: instEsBateria(k) ? [[""]] : [["C","G"],["Am"],["F"]], repeats: null, comment: "" };
+}
 function newSong() {
   _currentSongId = null;
   songData = {
     title: "", artist: "", key: "", bpm: "", timeSignature: "",
-    sections: [{ id: "s1", name: "Intro", lyric: "", rows: [{ id: "r1", instrument: "guit1", bars: [["C","G"],["Am"],["F"]], repeats: null, comment: "" }] }]
+    sections: [{ id: "s1", name: "Intro", lyric: "", rows: [_filaDeEstreno()] }]
   };
   syncHeaderInputs();
   resetHistory();
@@ -7850,6 +7862,7 @@ function _hayCambios() {
 // El punto: en el ☁ de la cabecera y en el ✎/👁 flotante de la ampliada
 function _sinGuardarMarcar() {
   document.body.classList.toggle('sin-guardar', _hayCambios());
+  _histMirar();   // F96: ↩ también para lo escrito a mano
 }
 let _sinGuardarT = null;
 function _sinGuardarPronto() {
@@ -7965,7 +7978,7 @@ async function _navigateToDeepEvent(eventId) {
 //  sistema de siempre: descargar y comparar.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = "20261223.3";
+const APP_VERSION = "20261224.1";
 
 let _verFicha  = null;   // ETag o Last-Modified visto por ultima vez
 let _verAvisado = false; // para no sacar la banda dos veces
@@ -8309,15 +8322,45 @@ const clone = (obj) => JSON.parse(JSON.stringify(obj));
 // ═══════════════════════════════════════════════
 // UNDO / REDO
 // ═══════════════════════════════════════════════
+// F96: cada paso es { data, foto }. «foto» = el texto de F55 (_fotoDe), para
+// saber si algo ha cambiado. saveUndo() se llama casi siempre ANTES del cambio
+// (y alguna vez después): por eso undo() apunta primero lo que hay ahora.
 const _history = [];
 let _histIdx = -1;
+let _histPend = false;   // hay cambios que aún no son un paso (para encender ↩)
 
-function saveUndo() {
-  // Drop any redo states ahead
+// Apunta el estado de ahora si es distinto del último paso. ¿Era distinto?
+function _histApuntar() {
+  const foto = _fotoDe(songData);
+  if (_histIdx >= 0 && _history[_histIdx].foto === foto) return false;
   _history.splice(_histIdx + 1);
-  _history.push(clone(songData));
+  _history.push({ data: clone(songData), foto });
   if (_history.length > 50) _history.shift();
   _histIdx = _history.length - 1;
+  return true;
+}
+function _histIr(i) {
+  _histIdx = i;
+  songData = clone(_history[i].data);
+  syncHeaderInputs();
+  render();
+  _history[i].foto = _fotoDe(songData);   // pintar puede rellenar algún campo: que no parezca un cambio
+  _histPend = false;
+  updateUndoButtons();
+  if (typeof _sinGuardarMarcar === 'function') _sinGuardarMarcar();   // F55
+}
+// Tras escribir o tocar algo (lo llama F55): ¿hay algo que deshacer?
+function _histMirar() {
+  if (_histIdx < 0 || !songData) return;
+  const p = _fotoDe(songData) !== _history[_histIdx].foto;
+  if (p !== _histPend) { _histPend = p; updateUndoButtons(); }
+}
+
+function saveUndo() {
+  const habia = _histIdx >= 0;
+  const nuevo = _histApuntar();
+  if (!nuevo) _history.splice(_histIdx + 1);   // viene un cambio: lo que hubiera por rehacer ya no vale
+  _histPend = habia && !nuevo;
   updateUndoButtons();
 }
 
@@ -8326,34 +8369,29 @@ function saveUndo() {
 function resetHistory() {
   _history.length = 0;
   _histIdx = -1;
+  _histPend = false;
   updateUndoButtons();
 }
 
 function undo() {
-  if (_histIdx <= 0) return;
-  _histIdx--;
-  songData = clone(_history[_histIdx]);
-  syncHeaderInputs();
-  render();
-  updateUndoButtons();
-  if (typeof _sinGuardarMarcar === 'function') _sinGuardarMarcar();   // F55
+  if (_histIdx < 0) return;
+  _histApuntar();
+  if (_histIdx <= 0) { _histPend = false; updateUndoButtons(); return; }
+  _histIr(_histIdx - 1);
 }
 
 function redo() {
+  if (_histIdx < 0) return;
+  if (_histApuntar()) { _histPend = false; updateUndoButtons(); return; }   // cambió algo tras deshacer
   if (_histIdx >= _history.length - 1) return;
-  _histIdx++;
-  songData = clone(_history[_histIdx]);
-  syncHeaderInputs();
-  render();
-  updateUndoButtons();
-  if (typeof _sinGuardarMarcar === 'function') _sinGuardarMarcar();   // F55
+  _histIr(_histIdx + 1);
 }
 
 function updateUndoButtons() {
   const u = document.getElementById("btnUndo");
   const r = document.getElementById("btnRedo");
-  if (u) u.disabled = _histIdx <= 0;
-  if (r) r.disabled = _histIdx >= _history.length - 1;
+  if (u) u.disabled = _histIdx <= 0 && !_histPend;   // F96
+  if (r) r.disabled = _histPend || _histIdx >= _history.length - 1;
 }
 
 function _ampliadaTituloPoner() {   // F56
@@ -14950,17 +14988,72 @@ function deBarSdiv(bar, dp) { return (bar && bar.subdivision)   || (dp && dp.sub
 function deBarBpm(bar) {
   return parseInt(bar && bar.bpm) || parseInt(typeof songData !== 'undefined' && songData && songData.bpm) || 90;
 }
-// Poda notas y tuplets que ya no caben tras cambiar clave/división del compás.
-function deBarPrune(bar, dp) {
-  const layout = deBarLayout(bar, deBarTS(bar, dp), deBarSdiv(bar, dp));
-  const max = layout.length;
-  DE_VOICES.forEach(v => {
-    bar.voices[v.id] = (bar.voices[v.id] || []).filter(n => n.step < max);
-  });
+// ── F97 · CAMBIAR LA REJILLA SIN DESCOLOCAR EL RITMO ──────────────
+// Único sitio que recoloca golpes al cambiar clave, división o tresillos.
+// Un golpe se guarda por nº de casilla; al cambiar la rejilla manda el MOMENTO.
+//
+// ¿A qué casilla va, dentro de su tiempo, el golpe de la casilla pos de `de`,
+// si ahora hay `a`? null = no cabe. Un contratiempo no se va encima del pulso.
+function _deCasilla(pos, de, a) {
+  if (pos === 0) return { pos: 0, lejos: 0 };
+  const j = Math.min(a - 1, Math.max(1, Math.round(pos * a / de)));   // empate → la de después (swing)
+  if (a < 2) return null;
+  const lejos = Math.abs(j / a - pos / de);
+  return lejos <= 1 / 6 + 1e-9 ? { pos: j, lejos } : null;
+}
+// Lo que había antes de cambiar la rejilla, por si se vuelve atrás sin tocar.
+const _deAntes = new WeakMap();   // compás → { voces, layout, tras }
+function _deVocesTxt(bar) { return JSON.stringify(DE_VOICES.map(v => bar.voices[v.id] || [])); }
+// Recoloca los golpes de un compás. Devuelve cuántos no caben.
+function _deRecolocar(bar, layoutViejo, dp) {
   const beats = parseInt(deBarTS(bar, dp).split('/')[0]) || 4;
-  if (bar.tuplets) Object.keys(bar.tuplets).forEach(k => {
-    if (parseInt(k) >= beats) delete bar.tuplets[k];
+  if (bar.tuplets) Object.keys(bar.tuplets).forEach(k => { if (parseInt(k) >= beats) delete bar.tuplets[k]; });
+  const nuevo = deBarLayout(bar, deBarTS(bar, dp), deBarSdiv(bar, dp));
+  const g = _deAntes.get(bar);
+  const src = g && g.tras === _deVocesTxt(bar) ? g : { voces: JSON.parse(JSON.stringify(bar.voices)), layout: layoutViejo };
+  let fuera = 0;
+  DE_VOICES.forEach(v => {
+    const van = [];
+    (src.voces[v.id] || []).forEach(n => {
+      const s0 = src.layout[n.step], t = s0 && nuevo.find(x => x.beat === s0.beat);   // 1.ª casilla de su tiempo
+      const d = t && _deCasilla(s0.posInBeat, s0.stepsInBeat, t.stepsInBeat);
+      if (!d) { fuera++; return; }
+      van.push({ n, step: t.globalStep + d.pos, lejos: d.lejos });
+    });
+    van.sort((x, y) => x.lejos - y.lejos || y.n.step - x.n.step);   // dos en la misma: gana el más cercano
+    const libres = new Set(), queda = [];
+    van.forEach(x => { if (libres.has(x.step)) { fuera++; return; } libres.add(x.step); queda.push({ ...x.n, step: x.step }); });
+    bar.voices[v.id] = queda.sort((x, y) => x.step - y.step);
   });
+  _deAntes.set(bar, { voces: src.voces, layout: src.layout, tras: _deVocesTxt(bar) });
+  return fuera;
+}
+// cambio() toca clave / división / tresillos; los golpes de esos compases le siguen.
+function deCambiarRejilla(bars, cambio) {
+  const dp = _de.pattern;
+  const viejos = bars.map(b => deBarLayout(b, deBarTS(b, dp), deBarSdiv(b, dp)));
+  cambio();
+  const fuera = bars.reduce((x, b, i) => x + _deRecolocar(b, viejos[i], dp), 0);
+  deCloseTupletMenu();
+  deRenderGrid();
+  _deAvisoFuera(fuera);
+}
+let _deAvisoT = 0;
+function _deAvisoFuera(n) {
+  let el = document.getElementById('deAvisoFuera');
+  clearTimeout(_deAvisoT);
+  if (!n) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'deAvisoFuera'; el.setAttribute('role', 'status');
+    el.style.cssText = 'position:absolute;left:12px;right:56px;z-index:5;padding:10px 14px;border-radius:10px;background:var(--surface2);border:1px solid var(--accent2);color:var(--text);font-family:var(--font-data);font-size:0.72rem;line-height:1.4;text-align:center;pointer-events:none;';
+    document.getElementById('drumEditorOverlay').appendChild(el);
+  }
+  const barra = document.getElementById('deAudioBar');   // encima de la barra de la canción, si está
+  el.style.bottom = 'calc(' + (16 + (barra ? barra.offsetHeight : 0)) + 'px + env(safe-area-inset-bottom))';
+  el.textContent = n === 1 ? 'No cabe 1 golpe y se quita. Si vuelves a como estaba, reaparece.'
+                           : 'No caben ' + n + ' golpes y se quitan. Si vuelves a como estaba, reaparecen.';
+  _deAvisoT = setTimeout(() => el.remove(), 4500);
 }
 
 function deBarLayout(bar, timeSig, subdiv) {
@@ -15152,58 +15245,17 @@ function deToggleErase(btn) {
 // Set a beat's subdivision. div=4 (or base) clears the tuplet.
 // Applies to a specific bar. When notes fall outside the new step count
 // of that beat, they're dropped (same policy as changing subdivision).
-function deSetBeatTuplet(barIdx, beatIdx, div) {
-  const bar = _de.pattern.bars[barIdx];
-  if (!bar) return;
-  if (!bar.tuplets) bar.tuplets = {};
-
-  const ts = _de.pattern.timeSignature || '4/4';
-  const sdiv = _de.pattern.subdivision || '8th';
-  const base = deBaseStepsPerBeat(sdiv);
-
-  // Capture which notes belong to this beat BEFORE changing layout,
-  // so we can remap/drop them. We rebuild each voice's steps.
-  const oldLayout = deBarLayout(bar, ts, sdiv);
-  const oldBeatSlots = oldLayout.filter(s => s.beat === beatIdx);
-  const oldStart = oldBeatSlots.length ? oldBeatSlots[0].globalStep : 0;
-  const oldCount = oldBeatSlots.length;
-
-  // Apply change
-  if (!div || div === base) {
-    delete bar.tuplets[String(beatIdx)];
-    delete bar.tuplets[beatIdx];
-  } else {
-    bar.tuplets[String(beatIdx)] = { div };
-  }
-
-  const newLayout = deBarLayout(bar, ts, sdiv);
-  const newBeatSlots = newLayout.filter(s => s.beat === beatIdx);
-  const newStart = newBeatSlots.length ? newBeatSlots[0].globalStep : 0;
-  const newCount = newBeatSlots.length;
-
-  // Remap notes: everything is keyed by global step. The beats AFTER the
-  // changed one shift by (newCount - oldCount). Notes inside the changed
-  // beat are dropped if they no longer fit.
-  const shift = newCount - oldCount;
-  DE_VOICES.forEach(v => {
-    const notes = bar.voices[v.id] || [];
-    const remapped = [];
-    notes.forEach(n => {
-      if (n.step < oldStart) {
-        remapped.push(n); // before the beat — unchanged
-      } else if (n.step >= oldStart + oldCount) {
-        remapped.push({ ...n, step: n.step + shift }); // after — shift
-      } else {
-        // inside the changed beat — keep only if it still fits
-        const rel = n.step - oldStart;
-        if (rel < newCount) remapped.push({ ...n, step: newStart + rel });
-      }
-    });
-    bar.voices[v.id] = remapped;
-  });
-
-  deCloseTupletMenu();
-  deRenderGrid();
+// Divide un tiempo en 3, 5, 6… (o normal) en los compases que se digan. F97
+function deSetBeatTuplet(bars, beatIdx, div) {
+  deCambiarRejilla(bars, () => bars.forEach(bar => {
+    if (!bar.tuplets) bar.tuplets = {};
+    if (!div || div === deBaseStepsPerBeat(deBarSdiv(bar, _de.pattern))) {
+      delete bar.tuplets[String(beatIdx)];
+      delete bar.tuplets[beatIdx];
+    } else {
+      bar.tuplets[String(beatIdx)] = { div };
+    }
+  }));
 }
 
 let _deTupletMenuEl = null;
@@ -15213,41 +15265,6 @@ function deCloseTupletMenu() {
 }
 function deTupletMenuOutside(e) {
   if (_deTupletMenuEl && !_deTupletMenuEl.contains(e.target)) deCloseTupletMenu();
-}
-
-// Same as deSetBeatTuplet but without re-render (for batch across bars)
-function deSetBeatTupletNoRender(barIdx, beatIdx, div) {
-  const bar = _de.pattern.bars[barIdx];
-  if (!bar) return;
-  if (!bar.tuplets) bar.tuplets = {};
-  const ts = _de.pattern.timeSignature || '4/4';
-  const sdiv = _de.pattern.subdivision || '8th';
-  const base = deBaseStepsPerBeat(sdiv);
-  const oldLayout = deBarLayout(bar, ts, sdiv);
-  const oldBeatSlots = oldLayout.filter(s => s.beat === beatIdx);
-  const oldStart = oldBeatSlots.length ? oldBeatSlots[0].globalStep : 0;
-  const oldCount = oldBeatSlots.length;
-  if (!div || div === base) {
-    delete bar.tuplets[String(beatIdx)];
-    delete bar.tuplets[beatIdx];
-  } else {
-    bar.tuplets[String(beatIdx)] = { div };
-  }
-  const newLayout = deBarLayout(bar, ts, sdiv);
-  const newBeatSlots = newLayout.filter(s => s.beat === beatIdx);
-  const newStart = newBeatSlots.length ? newBeatSlots[0].globalStep : 0;
-  const newCount = newBeatSlots.length;
-  const shift = newCount - oldCount;
-  DE_VOICES.forEach(v => {
-    const notes = bar.voices[v.id] || [];
-    const remapped = [];
-    notes.forEach(n => {
-      if (n.step < oldStart) remapped.push(n);
-      else if (n.step >= oldStart + oldCount) remapped.push({ ...n, step: n.step + shift });
-      else { const rel = n.step - oldStart; if (rel < newCount) remapped.push({ ...n, step: newStart + rel }); }
-    });
-    bar.voices[v.id] = remapped;
-  });
 }
 
 // Menu that applies the chosen subdivision to the SAME beat in every bar
@@ -15276,9 +15293,7 @@ function deOpenTupletMenuAllBars(anchorEl, beatIdx) {
     b.textContent = o.label;
     b.addEventListener('click', (e) => {
       e.stopPropagation();
-      _de.pattern.bars.forEach((_, bi) => deSetBeatTupletNoRender(bi, beatIdx, o.div));
-      deCloseTupletMenu();
-      deRenderGrid();
+      deSetBeatTuplet(_de.pattern.bars, beatIdx, o.div);
     });
     menu.appendChild(b);
   });
@@ -15317,7 +15332,7 @@ function deOpenTupletMenu(anchorEl, barIdx, beatIdx) {
     b.textContent = o.label;
     b.addEventListener('click', (e) => {
       e.stopPropagation();
-      deSetBeatTuplet(barIdx, beatIdx, o.div);
+      deSetBeatTuplet([bar], beatIdx, o.div);
     });
     menu.appendChild(b);
   });
@@ -15332,32 +15347,24 @@ function deOpenTupletMenu(anchorEl, barIdx, beatIdx) {
 
 function deChangeTimeSig() {
   const ts = document.getElementById('deTimeSig').value;
-  _de.pattern.timeSignature = ts;
-  // Rebuild bars with correct step count, preserving notes that fit
-  const sdiv = _de.pattern.subdivision || '8th';
-  _de.pattern.bars.forEach(bar => {
-    delete bar.timeSignature;   // el global manda: fuera excepciones
-    deBarPrune(bar, _de.pattern);
+  deCambiarRejilla(_de.pattern.bars, () => {   // F97
+    _de.pattern.timeSignature = ts;
+    _de.pattern.bars.forEach(bar => { delete bar.timeSignature; });   // el global manda: fuera excepciones
   });
   document.getElementById('deSubtitle').textContent =
     _de.pattern.bars.length + ' compás/compases · ' + ts;
-  deRenderGrid();
 }
 
 function deChangeSubdivSel(sdiv) {
   deChangeSubdiv(sdiv);
 }
 function deChangeSubdiv(sdiv) {
-  _de.pattern.subdivision = sdiv;
   const sel = document.getElementById('deSubDivSel');
   if (sel) sel.value = sdiv;
-  // Filter notes that exceed new step count
-  const ts = _de.pattern.timeSignature || '4/4';
-  _de.pattern.bars.forEach(bar => {
-    delete bar.subdivision;   // el global manda: fuera excepciones
-    deBarPrune(bar, _de.pattern);
+  deCambiarRejilla(_de.pattern.bars, () => {   // F97
+    _de.pattern.subdivision = sdiv;
+    _de.pattern.bars.forEach(bar => { delete bar.subdivision; });   // el global manda: fuera excepciones
   });
-  deRenderGrid();
 }
 
 // ── ZOOM del área de trabajo (18/07): pellizco como en Editar/Tocar,
@@ -15683,19 +15690,19 @@ function deRenderGrid() {
       'Clave de ESTE compás (toca para cambiar; herencia: ' + (_de.pattern.timeSignature || '4/4') + ')',
       () => {
         const next = tsOpts[(tsOpts.indexOf(tsEff) + 1) % tsOpts.length];
-        if (next === (_de.pattern.timeSignature || '4/4')) delete bar.timeSignature;
-        else bar.timeSignature = next;
-        deBarPrune(bar, _de.pattern);
-        deRenderGrid();
+        deCambiarRejilla([bar], () => {   // F97
+          if (next === (_de.pattern.timeSignature || '4/4')) delete bar.timeSignature;
+          else bar.timeSignature = next;
+        });
       }));
     barLbl.appendChild(mkChip(SD_TXT[sdEff] || sdEff, !!bar.subdivision,
       'División de ESTE compás (toca para cambiar; herencia: ' + (SD_TXT[_de.pattern.subdivision || '8th']) + ')',
       () => {
         const next = sdOpts[(sdOpts.indexOf(sdEff) + 1) % sdOpts.length];
-        if (next === (_de.pattern.subdivision || '8th')) delete bar.subdivision;
-        else bar.subdivision = next;
-        deBarPrune(bar, _de.pattern);
-        deRenderGrid();
+        deCambiarRejilla([bar], () => {   // F97
+          if (next === (_de.pattern.subdivision || '8th')) delete bar.subdivision;
+          else bar.subdivision = next;
+        });
       }));
     // Chip ♩bpm del compás (para fades de tempo). Gris = hereda el de canción.
     const songBpmNow = parseInt(songData?.bpm) || 90;
